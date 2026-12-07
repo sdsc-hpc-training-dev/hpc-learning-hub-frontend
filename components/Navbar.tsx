@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession } from "@/features/auth/SessionProvider";
 import FeedbackLink from "@/features/feedback/FeedbackLink";
 import { utilityFeedbackLabel } from "@/features/feedback/links";
 import BugReportMenu from "./BugReportMenu";
@@ -32,6 +33,7 @@ function isCurrent(pathname: string, href: string): "page" | undefined {
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
+  const { status } = useSession();
 
   const closeMenus = () => {
     setMenuOpen(false);
@@ -119,6 +121,19 @@ export default function Navbar() {
               {label}
             </Link>
           ))}
+          {status !== "disabled" &&
+          status !== "checking" &&
+          status !== "signed-in" ? (
+            <div className="nav-account-actions">
+              <Link
+                href="/account"
+                onClick={closeMenus}
+                aria-current={isCurrent(pathname, "/account")}
+              >
+                Sign in
+              </Link>
+            </div>
+          ) : null}
         </nav>
       </div>
     </header>
