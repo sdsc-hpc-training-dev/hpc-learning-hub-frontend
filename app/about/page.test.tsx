@@ -32,8 +32,13 @@ it("introduces the team and links to their official profiles and presentation", 
     expect(profile).toHaveAttribute("rel", "noopener noreferrer");
   }
   const presentation = screen.getByRole("link", {
-    name: /presentation at SC26/,
+    name: "Read about the Learning Hub presentation at SC26 (opens in a new tab)",
   });
+  expect(presentation.textContent).toBe(
+    "Read about the Learning Hub presentation at SC26",
+  );
+  expect(screen.queryByText(/profile links open in a new tab/i)).toBeNull();
+  expect(presentation).toHaveAttribute("rel", "noopener noreferrer");
   expect(presentation).toHaveAttribute(
     "href",
     expect.stringContaining("ws_bphpcte116"),

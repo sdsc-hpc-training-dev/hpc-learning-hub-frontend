@@ -43,7 +43,7 @@ export default function StartHereView({
               tutorials, recordings, and workshops for the work you want to do.
             </p>
           </div>
-          <div className="hero-actions" aria-label="Choose how to begin">
+          <div className="hero-actions">
             <Link className="route-action" href="/materials">
               <strong>Find training</strong>
               <span>Search by topic, tool, system, or format.</span>
@@ -81,10 +81,7 @@ export default function StartHereView({
             </Link>
           </div>
           {data.browseOptions.length ? (
-            <div
-              className="home-topic-grid"
-              aria-label="Browse training filters"
-            >
+            <div className="home-topic-grid">
               {data.browseOptions.map((option) => (
                 <Link
                   className="browse-tile"
