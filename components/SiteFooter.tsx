@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import FooterFeedbackLink from "@/features/feedback/FooterFeedbackLink";
+import ProfileLink from "@/features/my-learning/ProfileLink";
 import {
   bugReportLinkLabel,
   feedbackIssuesUrl,
@@ -73,6 +74,7 @@ export default function SiteFooter() {
         <div>
           <h2>About</h2>
           <Link href="/about">About Us</Link>
+          <ProfileLink />
           <a href="https://www.sdsc.edu/" target="_blank" rel="noopener">
             SDSC home
           </a>

@@ -1,6 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import { LearningPathDetail, LearningPathsView } from "../LearningPathsView";
 import type { LearningPath } from "@/lib/gateway/types";
+import { useSession } from "@/features/auth/SessionProvider";
+
+jest.mock("@/features/auth/SessionProvider", () => ({
+  useSession: jest.fn(() => ({ status: "disabled" })),
+}));
 
 const samplePath: LearningPath = {
   id: "new-to-hpc",
@@ -55,6 +60,21 @@ describe("LearningPathsView", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "No public learning paths are available yet.",
     );
+  });
+
+  it("links signed-in learners to personal paths without mixing them into the public collection", () => {
+    jest
+      .mocked(useSession)
+      .mockReturnValueOnce({ status: "signed-in" } as ReturnType<
+        typeof useSession
+      >);
+    render(<LearningPathsView paths={[samplePath]} />);
+    expect(
+      screen.getByRole("link", { name: "Check your learning paths" }),
+    ).toHaveAttribute("href", "/my-learning#personal-paths");
+    expect(
+      screen.getByRole("link", { name: "New to HPC" }),
+    ).toBeInTheDocument();
   });
 });
 

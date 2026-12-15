@@ -2,6 +2,7 @@ import Link from "next/link";
 import InlineError from "@/components/ui/InlineError";
 import type { LearningPath, LearningPathItem } from "@/lib/gateway/types";
 import { catalogPlainText } from "@/features/training-library/presentation";
+import PersonalPathsLink from "./PersonalPathsLink";
 
 interface LearningPathsViewProps {
   paths: LearningPath[];
@@ -118,9 +119,12 @@ export function LearningPathsView({
       </section>
       <section className="section" aria-labelledby="available-paths-heading">
         <div className="section-shell">
-          <div className="section-heading">
+          <div className="section-heading public-paths-heading">
             <span className="eyebrow">Choose a goal</span>
-            <h2 id="available-paths-heading">Public learning paths</h2>
+            <div className="public-paths-title">
+              <h2 id="available-paths-heading">Public learning paths</h2>
+              <PersonalPathsLink />
+            </div>
             <p>Explore training selected and ordered by the SDSC team.</p>
           </div>
           <AvailablePaths paths={paths} error={error} />

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Navbar from "../Navbar";
+import { useSession } from "@/features/auth/SessionProvider";
 
 interface ImageProps {
   src: string;
@@ -14,6 +15,10 @@ interface ImageProps {
 jest.mock("next/navigation", () => ({
   usePathname: jest.fn(),
   useSearchParams: jest.fn(() => new URLSearchParams()),
+}));
+
+jest.mock("@/features/auth/SessionProvider", () => ({
+  useSession: jest.fn(() => ({ status: "disabled" })),
 }));
 
 jest.mock("next/image", () => ({
@@ -179,8 +184,13 @@ describe("Navbar - Interactions", () => {
 });
 
 describe("Navbar - Active Page Detection", () => {
-  it("does not expose account actions in the public navigation", () => {
-    (usePathname as jest.Mock).mockReturnValue("/");
+  it("keeps signed-in account actions out of the main navigation", () => {
+    (usePathname as jest.Mock).mockReturnValue("/account");
+    jest
+      .mocked(useSession)
+      .mockReturnValueOnce({ status: "signed-in" } as ReturnType<
+        typeof useSession
+      >);
     render(<Navbar />);
     expect(screen.queryByRole("link", { name: "My Account" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();

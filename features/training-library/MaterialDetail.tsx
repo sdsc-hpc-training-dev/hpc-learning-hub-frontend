@@ -6,6 +6,7 @@ import ExpandableDescription from "./ExpandableDescription";
 import MaterialTags from "./MaterialTags";
 import { catalogPlainText, publicResourceTypeLabel } from "./presentation";
 import { catalogReturnTo } from "./navigation";
+import SaveMaterialButton from "@/features/my-learning/SaveMaterialButton";
 
 interface MaterialDetailProps {
   material: CatalogMaterial;
@@ -103,6 +104,7 @@ export default function MaterialDetail({
             </span>
             <div className="material-title-row">
               <h1>{title}</h1>
+              <SaveMaterialButton materialId={material.id} placement="detail" />
             </div>
             <ExpandableDescription text={summary} />
             <MaterialTags tags={tags} />

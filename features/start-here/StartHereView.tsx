@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   bugReportLinkLabel,
   feedbackIssuesUrl,
-  feedbackLinkLabel,
 } from "@/features/feedback/links";
 import MaterialCard from "@/features/training-library/MaterialCard";
 import { UpcomingEventCard } from "@/features/events/EventsView";
@@ -10,6 +9,7 @@ import { ProgramCard } from "@/features/programs/ProgramsView";
 import InlineError from "@/components/ui/InlineError";
 import { catalogPlainText } from "@/features/training-library/presentation";
 import type { StartHereData } from "./api";
+import { HomeFeedbackLink, LearnerWelcome } from "./LearnerWelcome";
 
 function EmptyCollection({ message }: Readonly<{ message: string }>) {
   return (
@@ -35,6 +35,7 @@ export default function StartHereView({
         <div className="hero-shell">
           <div className="hero-content">
             <span className="eyebrow">Free public learning from SDSC</span>
+            <LearnerWelcome />
             <h1 id="hero-header">
               Find the training that moves your work forward
             </h1>
@@ -245,7 +246,7 @@ export default function StartHereView({
             <p>Share your experience with the Learning Hub team.</p>
           </div>
           <div className="hub-help__links">
-            <Link href="/feedback">{feedbackLinkLabel}</Link>
+            <HomeFeedbackLink />
             <a
               href={feedbackIssuesUrl}
               target="_blank"
