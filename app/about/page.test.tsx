@@ -22,7 +22,7 @@ it("introduces the team and links to their official profiles and presentation", 
   ]) {
     expect(screen.getByRole("heading", { name })).toBeInTheDocument();
     const profile = screen.getByRole("link", {
-      name: `SC26 profile for ${name}`,
+      name: `SC26 profile for ${name} (opens in a new tab)`,
     });
     expect(profile).toHaveAttribute(
       "href",
@@ -105,8 +105,12 @@ it("lists Mary first as PI, then the rest of leadership by surname", () => {
 
 it("uses labeled new-tab links for matched social profiles only", () => {
   render(<AboutPage />);
-  const linkedin = screen.getAllByRole("link", { name: / on LinkedIn$/ });
-  const github = screen.getAllByRole("link", { name: / on GitHub$/ });
+  const linkedin = screen.getAllByRole("link", {
+    name: / on LinkedIn \(opens in a new tab\)$/,
+  });
+  const github = screen.getAllByRole("link", {
+    name: / on GitHub \(opens in a new tab\)$/,
+  });
   expect(linkedin).toHaveLength(11);
   expect(github).toHaveLength(10);
   for (const link of [...linkedin, ...github]) {
@@ -114,13 +118,17 @@ it("uses labeled new-tab links for matched social profiles only", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   }
   expect(
-    screen.getByRole("link", { name: "Fernando Garzon on LinkedIn" }),
+    screen.getByRole("link", {
+      name: "Fernando Garzon on LinkedIn (opens in a new tab)",
+    }),
   ).toHaveAttribute("href", "https://www.linkedin.com/in/fgarzonm/");
   expect(
-    screen.getByRole("link", { name: "Fernando Garzon on GitHub" }),
+    screen.getByRole("link", {
+      name: "Fernando Garzon on GitHub (opens in a new tab)",
+    }),
   ).toHaveAttribute("href", "https://github.com/ofgarzon2662");
   expect(
-    screen.queryByRole("link", { name: "Avery Blas on GitHub" }),
+    screen.queryByRole("link", { name: /Avery Blas on GitHub/ }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("link", { name: /Yiting \(Mio\) Su on / }),

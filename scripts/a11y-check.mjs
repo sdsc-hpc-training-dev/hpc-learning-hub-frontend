@@ -203,6 +203,16 @@ async function main() {
       await waitForServer(serverProcess);
     }
 
+    if (fixtureGateway) {
+      for (const route of ["/materials/missing", "/learning-paths/missing"]) {
+        const response = await fetch(new URL(route, baseUrl), { redirect: "manual" });
+        await response.text();
+        if (response.status !== 404) {
+          throw new Error(`Expected HTTP 404 for ${route}, got ${response.status}`);
+        }
+      }
+    }
+
     const browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
     const page = await context.newPage();
