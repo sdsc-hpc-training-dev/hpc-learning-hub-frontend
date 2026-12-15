@@ -159,7 +159,7 @@ function ProfileLinks({ person }: Readonly<{ person: TeamMember }>) {
     <div className="about-profile-links">
       <a
         href={`https://sc26.conference-program.com/presenter/?uid=${person.id}`}
-        aria-label={`SC26 profile for ${person.name}`}
+        aria-label={`SC26 profile for ${person.name} (opens in a new tab)`}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -169,7 +169,7 @@ function ProfileLinks({ person }: Readonly<{ person: TeamMember }>) {
         <a
           className="about-social-link"
           href={`https://www.linkedin.com/in/${person.linkedin}/`}
-          aria-label={`${person.name} on LinkedIn`}
+          aria-label={`${person.name} on LinkedIn (opens in a new tab)`}
           title="LinkedIn"
           target="_blank"
           rel="noopener noreferrer"
@@ -187,7 +187,7 @@ function ProfileLinks({ person }: Readonly<{ person: TeamMember }>) {
         <a
           className="about-social-link"
           href={`https://github.com/${person.github}`}
-          aria-label={`${person.name} on GitHub`}
+          aria-label={`${person.name} on GitHub (opens in a new tab)`}
           title="GitHub"
           target="_blank"
           rel="noopener noreferrer"
@@ -269,9 +269,10 @@ export default function AboutPage() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Read about the Learning Hub presentation at SC26
+            Read about the Learning Hub presentation at SC26 (opens in a new tab)
           </a>
           <h2 className="about-team-heading">Meet the Team</h2>
+          <p>Profile links open in a new tab.</p>
           {team.map(({ id, heading, people }) => (
             <section className="about-team-group" key={id} aria-labelledby={id}>
               <h3 id={id}>{heading}</h3>

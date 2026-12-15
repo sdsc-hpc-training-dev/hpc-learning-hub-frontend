@@ -39,6 +39,10 @@ function resourceLabel(type: string) {
 
 function relatedScore(material: CatalogMaterial, candidate: CatalogMaterial) {
   if (material.id === candidate.id) return -1;
+  const sharedSeries =
+    candidate.seriesIds?.length && material.seriesIds?.length
+      ? candidate.seriesIds.some((id) => material.seriesIds?.includes(id))
+      : candidate.series && candidate.series === material.series;
 
   return (
     candidate.topics.filter((item) => material.topics.includes(item)).length *
@@ -46,7 +50,7 @@ function relatedScore(material: CatalogMaterial, candidate: CatalogMaterial) {
     candidate.tools.filter((item) => material.tools.includes(item)).length * 2 +
     candidate.systems.filter((item) => material.systems.includes(item)).length *
       2 +
-    (candidate.series && candidate.series === material.series ? 2 : 0)
+    (sharedSeries ? 2 : 0)
   );
 }
 
@@ -87,7 +91,11 @@ export default function MaterialDetail({
       <section className="material-hero">
         <div className="section-shell material-hero__layout">
           <div id="material-body">
-            <Link className="text-link material-back-link" href={catalogReturnTo(returnTo)} aria-label="Go back to search results">
+            <Link
+              className="text-link material-back-link"
+              href={catalogReturnTo(returnTo)}
+              aria-label="Go back to search results"
+            >
               <span aria-hidden="true">←</span> Go back
             </Link>
             <span className="eyebrow">
@@ -190,7 +198,12 @@ export default function MaterialDetail({
           related.length > 0 ? (
             <div className="related-materials-grid">
               {related.map((candidate) => (
-                <MaterialCard key={candidate.id} material={candidate} compact returnTo={returnTo} />
+                <MaterialCard
+                  key={candidate.id}
+                  material={candidate}
+                  compact
+                  returnTo={returnTo}
+                />
               ))}
             </div>
           ) : null}

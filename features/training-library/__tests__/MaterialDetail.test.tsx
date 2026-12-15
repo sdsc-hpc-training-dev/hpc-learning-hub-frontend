@@ -1,6 +1,38 @@
 import { render, screen } from "@testing-library/react";
 import type { CatalogMaterial } from "@/lib/gateway/types";
-import MaterialDetail from "../MaterialDetail";
+import MaterialDetail, { rankRelatedMaterials } from "../MaterialDetail";
+import { normalizeMaterial } from "../api";
+
+it("scores shared series IDs once, below a shared topic, without matching unrelated records", () => {
+  const base = {
+    id: "a",
+    title: "A",
+    description: null,
+    eventEditions: [],
+    topics: [{ id: "t", name: "GPU" }],
+    tools: [],
+    systems: [],
+    instructors: [],
+    resources: [],
+    seriesIds: ["s1", "s2"],
+  };
+  const source = normalizeMaterial(base);
+  const sameSeries = normalizeMaterial({ ...base, id: "b", topics: [] });
+  const sameTopic = normalizeMaterial({
+    ...base,
+    id: "c",
+    seriesIds: undefined,
+  });
+  const unrelated = normalizeMaterial({
+    ...base,
+    id: "d",
+    topics: [],
+    seriesIds: ["s3"],
+  });
+  expect(
+    rankRelatedMaterials(source, [source, unrelated, sameSeries, sameTopic]),
+  ).toEqual([sameTopic, sameSeries]);
+});
 
 it("renders a useful resource label instead of malformed repository badge markup", () => {
   const material: CatalogMaterial = {
