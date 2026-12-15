@@ -65,6 +65,7 @@ describe("Navbar - Rendering", () => {
     const title = screen.getByRole("link", { name: "HPC Learning Hub" });
     const group = title.parentElement;
     expect(group).toHaveClass("site-brand-lockup");
+    expect(group).not.toHaveAttribute("aria-label");
     expect(
       Array.from(group?.children ?? []).map((element) => element.className),
     ).toEqual(["site-school-brand", "site-brand", "site-name"]);

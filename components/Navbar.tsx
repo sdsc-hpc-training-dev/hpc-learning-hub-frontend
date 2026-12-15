@@ -60,7 +60,7 @@ export default function Navbar() {
         </nav>
       </div>
       <div className="header-shell">
-        <div className="site-brand-lockup" aria-label="SDSC and UC San Diego">
+        <div className="site-brand-lockup">
           <a
             className="site-school-brand"
             href="https://hsdsc.ucsd.edu/"

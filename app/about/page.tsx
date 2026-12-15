@@ -266,13 +266,13 @@ export default function AboutPage() {
           </p>
           <a
             href="https://sc26.conference-program.com/presentation/?id=ws_bphpcte116&amp;sess=sess150"
+            aria-label="Read about the Learning Hub presentation at SC26 (opens in a new tab)"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Read about the Learning Hub presentation at SC26 (opens in a new tab)
+            Read about the Learning Hub presentation at SC26
           </a>
           <h2 className="about-team-heading">Meet the Team</h2>
-          <p>Profile links open in a new tab.</p>
           {team.map(({ id, heading, people }) => (
             <section className="about-team-group" key={id} aria-labelledby={id}>
               <h3 id={id}>{heading}</h3>

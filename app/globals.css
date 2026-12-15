@@ -1252,6 +1252,7 @@ main#main-content {
 /* ========== LANDING PAGE ========== */
 
 .hero {
+  --hero-edge-opacity: 0.18;
   min-height: 620px;
   display: grid;
   align-items: center;
@@ -1261,9 +1262,16 @@ main#main-content {
       90deg,
       rgba(16, 31, 54, 0.98) 0%,
       rgba(16, 31, 54, 0.9) 38%,
-      rgba(16, 31, 54, 0.18) 72%
+      rgba(16, 31, 54, var(--hero-edge-opacity)) 72%
     ),
     url("/hpc-hero.png") center / cover no-repeat;
+}
+
+/* On narrower screens the headline crosses the bright side of the photo. */
+@media (max-width: 1024px) {
+  .hero {
+    --hero-edge-opacity: 0.65;
+  }
 }
 
 .hero-shell {

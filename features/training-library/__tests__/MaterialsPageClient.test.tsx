@@ -29,6 +29,13 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/materials");
 });
 
+it("names the filter landmark, not its layout wrapper", () => {
+  render(<MaterialsPageClient materials={[batchMaterial]} />);
+  const sidebar = screen.getByRole("complementary", { name: "Training filters" });
+  expect(sidebar).toContainElement(screen.getByLabelText("Date"));
+  expect(sidebar.parentElement).not.toHaveAttribute("aria-label");
+});
+
 it("includes the complete current results URL when opening a material", () => {
   mockSearchParams.append("query", "Machine Learning");
   mockSearchParams.append("query", "Containers");

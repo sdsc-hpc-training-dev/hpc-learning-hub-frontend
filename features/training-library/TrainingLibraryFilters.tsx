@@ -170,7 +170,10 @@ export default function TrainingLibraryFilters({
   onReset,
 }: Readonly<TrainingLibraryFiltersProps>) {
   return (
-    <aside className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 p-5 shadow-sm">
+    <aside
+      aria-label="Training filters"
+      className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 p-5 shadow-sm"
+    >
       <div className="space-y-4">
         {selectFilters(options, values).map(
           ({
