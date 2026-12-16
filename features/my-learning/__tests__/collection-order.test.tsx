@@ -1,0 +1,83 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import Collection from "../Collection";
+import type { LearnerRequest } from "@/features/auth/api";
+
+function fixture(loseFirst = false) {
+  const saved: string[] = [];
+  const attempts: number[] = [];
+  const request = jest.fn(async (path: string, init: RequestInit) => {
+    await Promise.resolve();
+    if (typeof init.body !== "string") throw new Error("Expected JSON");
+    const body = JSON.parse(init.body) as {
+      revision: number;
+      view: string;
+    };
+    if (init.method === "PUT") {
+      attempts.push(body.revision);
+      if (body.revision !== saved.length) throw new Error("Conflict");
+      saved.unshift(path.split("/").at(-1) ?? "");
+      if (loseFirst && attempts.length === 1)
+        throw new Error("Lost acknowledgement");
+      return { revision: saved.length };
+    }
+    const ids =
+      body.view === "saved"
+        ? saved
+        : ["one", "two", "three"].filter((id) => !saved.includes(id));
+    return {
+      revision: saved.length,
+      snapshot: "test",
+      items: ids.map((id) => ({
+        id,
+        title: id,
+        saved: saved.includes(id),
+        available: true,
+      })),
+      page: 1,
+      total: ids.length,
+      range: [1, ids.length],
+      counts: { material: saved.length, publicPath: 0, personal: 0 },
+    };
+  });
+  return { saved, attempts, request: request as unknown as LearnerRequest };
+}
+beforeAll(() => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({ matches: true }),
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(window, "matchMedia");
+});
+test.each(["material", "publicPath"] as const)(
+  "serializes three quick %s saves and hints only the last",
+  async (kind) => {
+    const { saved, attempts, request } = fixture();
+    render(<Collection request={request} kind={kind} updated={jest.fn()} />);
+    const stars = await screen.findAllByRole("button", { name: /Bookmark:/ });
+    for (const button of stars) fireEvent.click(button);
+    await waitFor(() => {
+      expect(saved).toEqual(["three", "two", "one"]);
+    });
+    expect(attempts).toEqual([0, 1, 2]);
+    const link = await screen.findByRole("link", { name: /Check your new/ });
+    expect(link).toHaveAttribute("href", "#saved-three");
+    expect(
+      screen.getAllByRole("link", { name: /Check your new/ }),
+    ).toHaveLength(1);
+  },
+);
+test("a lost write response reloads both lists before any new intent without replaying the write", async () => {
+  const { saved, attempts, request } = fixture(true);
+  render(<Collection request={request} kind="material" updated={jest.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Bookmark: one" }));
+  await screen.findByRole("button", { name: "Bookmark: one", pressed: true });
+  expect(attempts).toEqual([0]);
+  expect(screen.queryByRole("link", { name: /Check your new/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Bookmark: two" }));
+  await waitFor(() => {
+    expect(saved).toEqual(["two", "one"]);
+  });
+  expect(attempts).toEqual([0, 1]);
+});

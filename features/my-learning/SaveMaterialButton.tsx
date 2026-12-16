@@ -102,6 +102,7 @@ export default function SaveMaterialButton({
       await reloadBookmarks();
     } catch {
       setError(true);
+      await reloadBookmarks().catch(() => undefined);
     } finally {
       setPending(false);
     }

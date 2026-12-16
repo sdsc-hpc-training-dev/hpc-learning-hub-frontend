@@ -263,7 +263,7 @@ export function SessionProvider({
   const reloadBookmarks = useCallback(
     async (activity = false) => {
       if (!privateRequest) throw new RequestError(401);
-      const started = generation.current;
+      const started = ++generation.current;
       try {
         const result = await getBookmarks(privateRequest, activity);
         if (generation.current === started) {

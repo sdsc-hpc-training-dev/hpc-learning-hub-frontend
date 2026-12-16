@@ -162,6 +162,12 @@ function focusNext(cards: HTMLElement[], index: number, root: HTMLElement) {
     cards[Math.min(index, cards.length - 1)]?.querySelector("button") ?? root;
   next.focus({ preventScroll: true });
 }
+interface Intent {
+  row: Row;
+  discover: boolean;
+  index: number;
+  from: DOMRect;
+}
 function unavailable(pending: boolean, row: Row) {
   return pending || (!row.saved && !row.available);
 }
@@ -185,7 +191,12 @@ export default function Collection({
   const [attempt, refresh] = useState(0);
   const [results, setResults] = useState<{ saved: Results; other: Results }>();
   const [error, fail] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [reconciling, reconcile] = useState(false);
+  const [busy, setBusy] = useState<string[]>([]);
+  const writes = useRef<Intent[]>([]);
+  const readVersion = useRef(0);
+  const writing = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
   const [announcement, announce] = useState("");
   const [jump, show] = useState("");
   const [removed, keep] = useState<Row[]>([]);
@@ -200,11 +211,15 @@ export default function Collection({
   useEffect(
     () => () => {
       clear.current();
+      writes.current = [];
+      readVersion.current++;
     },
     [],
   );
   useEffect(() => {
-    let current = true;
+    if (writing.current) return;
+    const version = ++readVersion.current;
+    const current = () => readVersion.current === version;
     const timer = setTimeout(
       () => {
         async function load() {
@@ -217,7 +232,7 @@ export default function Collection({
                 revision: saved.revision,
                 snapshot: saved.snapshot,
               });
-          if (current) {
+          if (current()) {
             const safeSaved = limitPage(savedPage, saved.total, 6);
             const safePage = limitPage(page, other.total, material ? 6 : 3);
             if (safeSaved !== savedPage || safePage !== page) {
@@ -225,16 +240,21 @@ export default function Collection({
               go(safePage);
               return;
             }
+            if (
+              saved.revision !== other.revision ||
+              saved.snapshot !== other.snapshot
+            )
+              throw new Error("Collection changed");
             setResults({ saved, other });
             updated(saved);
             fail(false);
-            setPending(false);
+            reconcile(false);
           }
         }
         void load().catch(() => {
-          if (current) {
+          if (current()) {
             fail(true);
-            setPending(false);
+            reconcile(false);
             clear.current();
             show("");
             old.current.clear();
@@ -245,7 +265,7 @@ export default function Collection({
       terms ? 160 : 0,
     );
     return () => {
-      current = false;
+      readVersion.current++;
       clearTimeout(timer);
     };
   }, [
@@ -292,42 +312,70 @@ export default function Collection({
     if (target)
       clear.current = hint(moved.id, 250 + (reduce ? 0 : promotionMs), show);
   }, [results]);
-  async function toggle(
+  function confirmIntent({ row, discover, index, from }: Intent) {
+    announce(`${row.saved ? "Removed" : "Bookmarked"}: ${row.title ?? noun}`);
+    if (!discover && row.saved)
+      keep((items) => [
+        ...items.filter((item) => item.id !== row.id),
+        { ...row, saved: false },
+      ]);
+    else keep((items) => items.filter((item) => item.id !== row.id));
+    if (!row.saved) {
+      savePage(1);
+      if (discover) {
+        capturePositions();
+        promotion.current = { id: row.id, index, from };
+      }
+    }
+  }
+  async function drain(revision: number) {
+    writing.current = true;
+    readVersion.current++;
+    try {
+      while (writes.current.length) {
+        const intent = writes.current[0];
+        const result = await setBookmark(
+          request,
+          kind,
+          intent.row.id,
+          !intent.row.saved,
+          revision,
+        );
+        if (!panel.current) return;
+        revision = result.revision;
+        writes.current.shift();
+        confirmIntent(intent);
+        if (writes.current.length) promotion.current = null;
+      }
+    } catch {
+      // A response may have been lost after commit. Never replay an uncertain write.
+      writes.current = [];
+      promotion.current = null;
+      old.current.clear();
+      setUncertain(true);
+    } finally {
+      writing.current = false;
+      setBusy([]);
+      reconcile(true);
+      refresh((n) => n + 1);
+    }
+  }
+  function toggle(
     row: Row,
     discover: boolean,
     index: number,
     button: HTMLButtonElement,
   ) {
-    if (!results || pending) return;
+    if (!results || reconciling || error || busy.includes(row.id)) return;
     clear.current();
     show("");
-    setPending(true);
-    fail(false);
-    const from = originBounds(button);
-    try {
-      await setBookmark(
-        request,
-        kind,
-        row.id,
-        !row.saved,
-        results.saved.revision,
-      );
-      announce(`${row.saved ? "Removed" : "Bookmarked"}: ${row.title ?? noun}`);
-      if (!discover && row.saved)
-        keep((items) => [...items, { ...row, saved: false }]);
-      else keep((items) => items.filter((item) => item.id !== row.id));
-      if (!row.saved) {
-        savePage(1);
-        if (discover) {
-          capturePositions();
-          promotion.current = { id: row.id, index, from };
-        }
-      }
-      refresh((n) => n + 1);
-    } catch {
-      fail(true);
-      setPending(false);
-    }
+    setUncertain(false);
+    writes.current.push({ row, discover, index, from: originBounds(button) });
+    setBusy((ids) => [...ids, row.id]);
+    if (!writing.current) void drain(results.saved.revision);
+  }
+  function blocked(row: Row) {
+    return reconciling || error || busy.includes(row.id);
   }
   function card(row: Row, index: number, discover = false) {
     const title = catalogPlainText(row.title) || "Unavailable " + noun;
@@ -353,11 +401,13 @@ export default function Collection({
           <button
             type="button"
             className="pilot-star"
-            disabled={unavailable(pending, row)}
+            disabled={unavailable(blocked(row), row)}
             aria-pressed={row.saved}
             aria-label={"Bookmark: " + title}
             title={row.saved ? "Remove bookmark" : "Bookmark " + noun}
-            onClick={(e) => void toggle(row, discover, index, e.currentTarget)}
+            onClick={(e) => {
+              toggle(row, discover, index, e.currentTarget);
+            }}
           >
             <Star
               size={21}
@@ -386,6 +436,12 @@ export default function Collection({
       <span role="status" className="sr-only">
         {announcement}
       </span>
+      {uncertain && !error && !reconciling && (
+        <p role="alert">
+          Some changes couldn’t be confirmed. Check the refreshed list before
+          trying again.
+        </p>
+      )}
       {error && (
         <p role="alert">
           Couldn’t update this list.{" "}
