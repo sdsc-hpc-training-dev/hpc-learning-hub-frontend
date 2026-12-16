@@ -251,8 +251,9 @@ jobs:
           RAW_MATCH=$(echo "$COMMIT_MSG" | grep -oE "RELEASE-[a-zA-Z0-9.\_-]+" | head -n 1 || true)
 
           if [ -n "$RAW_MATCH" ]; then
-            # Format: RELEASE-v1.0.0 -> release/v1.0.0
+            # Format: RELEASE-0.0.0 -> release/v0.0.0
             VERSION="${RAW_MATCH#RELEASE-}"
+            [[ "$VERSION" == v* ]] || VERSION="v${VERSION}"
             BRANCH_NAME="release/${VERSION}"
             echo "Target Branch Name: $BRANCH_NAME"
 
