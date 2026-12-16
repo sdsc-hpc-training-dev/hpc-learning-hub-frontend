@@ -27,6 +27,7 @@ type Status =
   | "expired"
   | "unavailable";
 interface Session {
+  publicMode?: boolean;
   status: Status;
   account: Account | null;
   privateRequest: LearnerRequest | null;
@@ -48,7 +49,7 @@ const Context = createContext<Session>(fallback);
 
 type UnboundStatus = Exclude<Status, "signed-in">;
 type Binding =
-  | { status: UnboundStatus }
+  | { status: UnboundStatus; publicMode?: boolean }
   | {
       status: "signed-in";
       account: Account;
@@ -86,6 +87,17 @@ function watchSession(
   const verify = () => {
     void recheck();
   };
+  if (typeof BroadcastChannel === "function") {
+    const changes = new BroadcastChannel("hub-session");
+    changes.onmessage = verify;
+    signal.addEventListener(
+      "abort",
+      () => {
+        changes.close();
+      },
+      { once: true },
+    );
+  }
   window.addEventListener("focus", verify, { signal });
   window.addEventListener(
     "pageshow",
@@ -96,29 +108,44 @@ function watchSession(
   );
 }
 
+async function accountConfig(signal: AbortSignal) {
+  try {
+    const config = await fetch("/api/account-config", {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal,
+    });
+    if (!config.ok) return null;
+    const data: unknown = await config.json();
+    if (
+      data &&
+      typeof data === "object" &&
+      "enabled" in data &&
+      typeof data.enabled === "boolean"
+    )
+      return data.enabled;
+  } catch {
+    return null;
+  }
+  return null;
+}
 function useBinding(clearBookmarks: () => void) {
   const [binding, setBinding] = useState<Binding>({ status: "checking" });
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    function clear(status: UnboundStatus) {
+    function clear(status: UnboundStatus, publicMode = false) {
       if (signal.aborted) return;
       controller.abort();
       clearBookmarks();
-      setBinding({ status });
+      setBinding({ status, publicMode });
     }
     async function init() {
       try {
-        const config = await fetch("/api/account-config", {
-          cache: "no-store",
-          credentials: "same-origin",
-          signal,
-        });
-        if (!config.ok) throw new RequestError(config.status);
-        const { enabled } = (await config.json()) as { enabled: boolean };
+        const enabled = await accountConfig(signal);
         signal.throwIfAborted();
-        if (!enabled) {
-          clear("disabled");
+        if (enabled !== true) {
+          clear("disabled", enabled === false);
           return;
         }
         const current = await getCurrentSession(signal);
@@ -133,6 +160,11 @@ function useBinding(clearBookmarks: () => void) {
         const signOut = async () => {
           await privateRequest("/auth/logout", { method: "POST" });
           clear("anonymous");
+          if (typeof BroadcastChannel === "function") {
+            const changes = new BroadcastChannel("hub-session");
+            changes.postMessage("recheck");
+            changes.close();
+          }
         };
         watchSession(current, signal, clear);
         setBinding({
@@ -193,6 +225,7 @@ export function SessionProvider({
     () => ({
       ...fallback,
       status: binding.status,
+      publicMode: binding.status === "disabled" && binding.publicMode === true,
       ...(binding.status === "signed-in"
         ? { ...binding, bookmarks, bookmarksAvailable, reloadBookmarks }
         : {}),

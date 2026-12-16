@@ -83,6 +83,35 @@ test("disabled accounts never contact auth", async () => {
   await screen.findByText("disabled");
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
+test.each([
+  response({}, 503),
+  response({}, 401),
+  response({}),
+  response({ enabled: "false" }),
+  response({ enabled: null }),
+])(
+  "indeterminate configuration starts neither auth nor measurement",
+  async (reply) => {
+    const fetchMock = jest
+      .spyOn(global, "fetch")
+      .mockResolvedValue(reply as Response);
+    const { result } = renderHook(useSession, { wrapper: SessionProvider });
+    await waitFor(() => {
+      expect(result.current.status).toBe("disabled");
+    });
+    expect(result.current.publicMode).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  },
+);
+test("only explicit public mode permits public measurement", async () => {
+  jest
+    .spyOn(global, "fetch")
+    .mockResolvedValue(response({ enabled: false }) as Response);
+  const { result } = renderHook(useSession, { wrapper: SessionProvider });
+  await waitFor(() => {
+    expect(result.current.publicMode).toBe(true);
+  });
+});
 function mockSession() {
   let cookie: typeof account | null = account;
   const fetchMock = jest

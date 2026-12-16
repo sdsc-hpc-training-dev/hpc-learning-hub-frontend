@@ -30,6 +30,17 @@ function truncate(value: string | null | undefined, length: number) {
   return clean.length > length ? `${clean.slice(0, length).trim()}…` : clean;
 }
 
+function metadata(material: CatalogMaterial) {
+  const meta = [
+    formatDate(material.date),
+    material.series,
+    material.systems[0],
+    material.instructors.length
+      ? `Instructor: ${material.instructors.join(", ")}`
+      : null,
+  ].filter(Boolean);
+  return meta.join(" | ") || "SDSC training material";
+}
 function headingTag(compact: boolean) {
   return compact ? "h3" : "h2";
 }
@@ -40,14 +51,6 @@ export default function MaterialCard({
   returnTo,
 }: Readonly<MaterialCardProps>) {
   const Heading = headingTag(compact);
-  const meta = [
-    formatDate(material.date),
-    material.series,
-    material.systems[0],
-    material.instructors.length
-      ? `Instructor: ${material.instructors.join(", ")}`
-      : null,
-  ].filter(Boolean);
   const href = materialDetailsHref(material.id, returnTo);
   const cardClassName = compact
     ? "material-card material-card--compact"
@@ -68,9 +71,7 @@ export default function MaterialCard({
       />
       <div className="material-card__body">
         <TopicIcon iconKey={material.iconKey} />
-        <div className="material-card__meta">
-          {meta.join(" | ") || "SDSC training material"}
-        </div>
+        <div className="material-card__meta">{metadata(material)}</div>
         <Heading>
           <Link href={href}>{title}</Link>
         </Heading>
