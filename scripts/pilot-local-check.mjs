@@ -1,4 +1,6 @@
 // Run after npm run build. No external traffic or persistent browser profile.
+/* global document, innerWidth */
+import console from "node:console";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -7,6 +9,11 @@ import next from "next";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+/** @param {unknown} data */
+function parseRequest(data) {
+  assert.ok(data && typeof data === "object");
+  return data;
+}
 const app = next({ dev: false, hostname: "127.0.0.1" });
 await app.prepare();
 const handler = app.getRequestHandler();
@@ -51,6 +58,11 @@ try {
       if (!url.pathname.startsWith("/api/v1/")) return route.continue();
       if (!signed) return route.fulfill({ status: 401, json: {} });
       const endpoint = url.pathname.slice(7);
+      return reply(route, endpoint);
+    });
+    /** @param {import('playwright').Route} route @param {string} endpoint */
+    async function reply(route, endpoint) {
+      const req = route.request();
       if (endpoint === "/me")
         return route.fulfill({
           json: {
@@ -77,11 +89,15 @@ try {
           json: saved ? [{ materialId: "test", id: "b" }] : [],
         });
       if (endpoint === "/me/collections/material/test") {
-        saved = req.postDataJSON().saved;
+        const data = parseRequest(req.postDataJSON());
+        assert.ok("saved" in data);
+        saved = data.saved === true;
         return route.fulfill({ json: { revision: 1 } });
       }
       if (endpoint === "/me/collections/query") {
-        const { view } = req.postDataJSON();
+        const data = parseRequest(req.postDataJSON());
+        assert.ok("view" in data);
+        const { view } = data;
         const items = (view === "saved") === saved ? [{ ...item, saved }] : [];
         return route.fulfill({
           json: {
@@ -96,7 +112,8 @@ try {
         });
       }
       return route.fulfill({ status: 404, json: {} });
-    });
+    }
+    /** @param {string} screen */
     async function check(screen) {
       const size = await page.evaluate(() => [
         document.documentElement.scrollWidth,
