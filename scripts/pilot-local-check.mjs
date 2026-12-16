@@ -135,8 +135,14 @@ try {
     const star = page.getByRole("button", { name: "Bookmark: Python for HPC" });
     await star.waitFor();
     await check("learning");
+    const start = Date.now();
     await star.click();
     await page.locator("#saved-test").waitFor();
+    await page.locator("#pilot-jump").waitFor();
+    assert.ok(
+      Date.now() - start >= 900,
+      "Jump link must wait for promotion and pause",
+    );
     await page.locator("#pilot-jump").click();
     assert.equal(
       await page.evaluate(() => document.activeElement.id),

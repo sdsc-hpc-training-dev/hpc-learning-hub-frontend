@@ -61,6 +61,62 @@ function Pager({
     </nav>
   );
 }
+const promotionMs = 680;
+async function suggestions(
+  request: LearnerRequest,
+  saved: Results,
+  page: number,
+) {
+  const context = { snapshot: saved.snapshot, revision: saved.revision };
+  const first = await query(request, "publicPath", "discover", 1, context);
+  const limit = limitPage(page, first.total, 3);
+  const items = first.items.slice();
+  for (let p = 2; p <= limit; p++) {
+    const next = await query(request, "publicPath", "discover", p, context);
+    items.push(...next.items);
+  }
+  return { ...first, items };
+}
+function PublicRange({
+  items,
+  total,
+  page,
+  go,
+}: Readonly<{
+  items: number;
+  total: number;
+  page: number;
+  go: (page: number) => void;
+}>) {
+  if (!total) return null;
+  return (
+    <div className="pilot-actions">
+      <span role="status">
+        {items} of {total}
+      </span>
+      {page > 1 && (
+        <button
+          type="button"
+          onClick={() => {
+            go(page - 1);
+          }}
+        >
+          Show fewer paths
+        </button>
+      )}
+      {items < total && (
+        <button
+          type="button"
+          onClick={() => {
+            go(page + 1);
+          }}
+        >
+          Show more paths
+        </button>
+      )}
+    </div>
+  );
+}
 function hint(id: string, delay: number, show: (id: string) => void) {
   const pending = setTimeout(() => {
     show(id);
@@ -83,11 +139,17 @@ function animate(node: HTMLElement, from: DOMRect) {
       },
       { transform: "none" },
     ],
-    { duration: 560, easing: "cubic-bezier(.23,1,.32,1)" },
+    { duration: promotionMs, easing: "cubic-bezier(.23,1,.32,1)" },
   );
 }
 function originBounds(button: HTMLButtonElement) {
   return (button.closest("article") ?? button).getBoundingClientRect();
+}
+function anchorGrid(cards: HTMLElement[], index: number, from: DOMRect) {
+  const neighbor = cards.at(index);
+  if (!neighbor) return;
+  const drift = neighbor.getBoundingClientRect().top - from.top;
+  if (Math.abs(drift) > 1) window.scrollBy({ top: drift, behavior: "instant" });
 }
 function shiftCards(cards: HTMLElement[], before: Map<string, DOMRect>) {
   for (const card of cards) {
@@ -147,11 +209,14 @@ export default function Collection({
       () => {
         async function load() {
           const saved = await query(request, kind, "saved", savedPage);
-          const other = await query(request, kind, "discover", page, {
-            ...(material ? { terms, includeSaved: include } : {}),
-            revision: saved.revision,
-            snapshot: saved.snapshot,
-          });
+          const other = !material
+            ? await suggestions(request, saved, page)
+            : await query(request, kind, "discover", page, {
+                terms,
+                includeSaved: include,
+                revision: saved.revision,
+                snapshot: saved.snapshot,
+              });
           if (current) {
             const safeSaved = limitPage(savedPage, saved.total, 6);
             const safePage = limitPage(page, other.total, material ? 6 : 3);
@@ -172,7 +237,7 @@ export default function Collection({
             setPending(false);
             clear.current();
             show("");
-            capturePositions();
+            old.current.clear();
             promotion.current = null;
           }
         });
@@ -217,13 +282,15 @@ export default function Collection({
     const cards = Array.from(
       root.querySelectorAll<HTMLElement>("[data-discover]"),
     );
+    anchorGrid(cards, moved.index, moved.from);
     const target = document.getElementById("saved-" + moved.id);
     if (!reduce) {
       if (target) animate(target, moved.from);
       shiftCards(cards, old.current);
     }
     focusNext(cards, moved.index, root);
-    if (target) clear.current = hint(moved.id, reduce ? 250 : 810, show);
+    if (target)
+      clear.current = hint(moved.id, 250 + (reduce ? 0 : promotionMs), show);
   }, [results]);
   async function toggle(
     row: Row,
@@ -386,12 +453,16 @@ export default function Collection({
             {other.items.map((row, i) => card(row, i, true))}
           </div>
           {!other.total && <p>No matching {noun}s.</p>}
-          <Pager
-            results={other}
-            size={material ? 6 : 3}
-            label="Discovery"
-            go={go}
-          />
+          {material ? (
+            <Pager results={other} size={6} label="Discovery" go={go} />
+          ) : (
+            <PublicRange
+              items={other.items.length}
+              total={other.total}
+              page={page}
+              go={go}
+            />
+          )}
         </>
       ) : (
         !error && <p role="status">Loading...</p>
