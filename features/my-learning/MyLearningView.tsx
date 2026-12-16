@@ -8,7 +8,7 @@ import { catalogPlainText } from "@/features/training-library/presentation";
 import TopicIcon from "@/features/training-library/TopicIcon";
 import {
   deletePath,
-  getPaths,
+  loadPaths,
   query,
   type Results,
   type PersonalPath,
@@ -145,7 +145,7 @@ function Visit({
   return setup ? (
     <LearnerProfilePanel />
   ) : (
-    <Workspace pathId={pathId} first={first} />
+    <Workspace key={pathId ?? "home"} pathId={pathId} first={first} />
   );
 }
 
@@ -165,7 +165,7 @@ function Workspace({
   const refresh = useCallback(async () => {
     if (!request) return;
     try {
-      const list = await getPaths(request);
+      const list = await loadPaths(request, pathId);
       const result = await query(request, "material", "saved", 1);
       setPaths(list);
       setPage(result);
@@ -173,7 +173,7 @@ function Workspace({
     } catch {
       fail(true);
     }
-  }, [request]);
+  }, [request, pathId]);
   useEffect(() => {
     if (location.hash === "#personal-paths") open(2);
     void refresh();

@@ -23,6 +23,12 @@ test("only private entry offers a retry and a public guest link after a neutral 
     "/materials",
   );
   view.rerender(<AccountPanel status="disabled" reason="denied" />);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    "Accounts are not available.",
+  );
+  expect(
+    screen.getByRole("link", { name: /Training Library/ }),
+  ).toHaveAttribute("href", "/materials");
   expect(screen.queryByRole("link", { name: /CILogon/ })).toBeNull();
 });
 import {

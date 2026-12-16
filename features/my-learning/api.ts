@@ -1,5 +1,5 @@
 import type { Choices } from "./vocabulary";
-import type { LearnerRequest } from "@/features/auth/api";
+import { RequestError, type LearnerRequest } from "@/features/auth/api";
 
 export interface Bookmark {
   id: string;
@@ -133,6 +133,20 @@ export const removeBookmark = async (request: LearnerRequest, id: string) =>
   );
 export const getPaths = (request: LearnerRequest) =>
   request<PersonalPath[]>("/me/learning-paths", { headers: activityHeader });
+export async function loadPaths(request: LearnerRequest, pathId?: string) {
+  if (pathId === undefined) return getPaths(request);
+  try {
+    const detail = await request<PersonalPath>(
+      "/me/learning-paths/" + encodeURIComponent(pathId),
+      { headers: activityHeader },
+    );
+    return detail.id === pathId ? [detail] : [];
+  } catch (e) {
+    if (e instanceof RequestError && (e.status === 404 || e.status === 400))
+      return [];
+    throw e;
+  }
+}
 export const savePath = (
   request: LearnerRequest,
   input: PathInput,

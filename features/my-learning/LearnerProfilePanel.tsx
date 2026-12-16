@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import { UserRound, LockKeyhole, Bell } from "lucide-react";
 import { useSession } from "@/features/auth/SessionProvider";
@@ -105,6 +106,24 @@ function duration(step: number, answered: boolean) {
   if (!step) return 3825;
   return answered ? 2775 : 2100;
 }
+function Reminders({ deadline }: Readonly<{ deadline: string | null }>) {
+  return (
+    <details>
+      <summary>
+        <Bell size={16} aria-hidden /> Account reminders
+      </summary>
+      <p>
+        Sign in at least once every 12 months to keep your account and saved
+        work. We’ll send reminders 30, 7, 2 and 1 day before deletion.
+      </p>
+      {deadline ? (
+        <p>Scheduled deletion: {new Date(deadline).toUTCString()}</p>
+      ) : (
+        <p>Your inactivity deadline is unavailable.</p>
+      )}
+    </details>
+  );
+}
 // eslint-disable-next-line complexity, max-lines-per-function -- Account editing and onboarding share a single validated form and draft.
 function ProfileForm({
   profile,
@@ -115,6 +134,7 @@ function ProfileForm({
   save: (patch: ProfilePatch) => Promise<LearnerProfile>;
   refresh: () => void;
 }>) {
+  const router = useRouter();
   const [name, setName] = useState(profile.displayName ?? "");
   const [email, setEmail] = useState(profile.additionalEmail ?? "");
   const [touched, touch] = useState(false);
@@ -151,18 +171,32 @@ function ProfileForm({
   useEffect(() => {
     if (step > 0 && !feedback) heading.current?.focus();
   }, [step, feedback]);
+  function editedChoices() {
+    if (step >= 0 || !optional) return {};
+    const preferences = Object.fromEntries(
+      groups
+        .filter(
+          (g) =>
+            JSON.stringify(answersFor(choices, g)) !==
+            JSON.stringify(answersFor(profile.preferences, g)),
+        )
+        .map((g) => [g, answersFor(choices, g)]),
+    );
+    return Object.keys(preferences).length
+      ? { preferences, vocabularyVersion }
+      : {};
+  }
   async function saveContact() {
     const updated = await save({
       displayName: normalized,
       additionalEmail: email.trim() || null,
-      ...(step < 0 && optional
-        ? { preferences: choices, vocabularyVersion }
-        : {}),
+      ...editedChoices(),
     });
     setName(updated.displayName ?? "");
     setEmail(updated.additionalEmail ?? "");
     if (step < 0) {
       notify("Changes saved.");
+      router.push("/my-learning");
       return false;
     }
     if (
@@ -293,22 +327,7 @@ function ProfileForm({
                     {optional && (
                       <Preferences choices={choices} change={change} />
                     )}
-                    <details>
-                      <summary>
-                        <Bell size={16} aria-hidden /> Account reminders
-                      </summary>
-                      <p>
-                        Sign in at least once every 12 months to keep your
-                        account and saved work. We’ll send reminders 30, 7, 2
-                        and 1 day before deletion.
-                      </p>
-                      {profile.inactivityDeadline && (
-                        <p>
-                          Scheduled deletion:{" "}
-                          {new Date(profile.inactivityDeadline).toUTCString()}
-                        </p>
-                      )}
-                    </details>
+                    <Reminders deadline={profile.inactivityDeadline} />
                   </>
                 )}
               </>
@@ -364,6 +383,7 @@ function ProfileForm({
                     fail("");
                     notify("");
                     touch(false);
+                    router.push("/my-learning");
                   }}
                 >
                   Cancel

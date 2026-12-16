@@ -18,6 +18,8 @@ import SignOutButton from "@/features/auth/SignOutButton";
 import MyLearningView from "../MyLearningView";
 import SaveMaterialButton from "../SaveMaterialButton";
 
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 function SessionProvider({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <AuthSessionProvider>
@@ -171,6 +173,8 @@ function mockBackend(
       saved = saved.filter((item) => item.materialId !== "one");
       return Promise.resolve(reply(undefined, 204));
     }
+    if (url === "/api/v1/me/learning-paths/path-1" && method === "GET")
+      return Promise.resolve(reply(initialPath));
     if (url === "/api/v1/me/learning-paths" && method === "GET")
       return Promise.resolve(reply(paths));
     if (url === "/api/v1/me/learning-paths/path-1" && method === "PATCH") {
@@ -306,6 +310,22 @@ test("empty accounts have no example paths or open editor", async () => {
   expect(await screen.findByText(/haven’t created/)).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+test("personal detail asks only for the selected path", async () => {
+  const calls = mockBackend();
+  render(
+    <SessionProvider>
+      <MyLearningView pathId="path-1" />
+    </SessionProvider>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Original path" }),
+  ).toBeVisible();
+  expect(
+    calls.mock.calls.some(
+      ([url]) => requestUrl(url) === "/api/v1/me/learning-paths",
+    ),
+  ).toBe(false);
+});
 test("contact changes are atomic, cancelable, and only first name is used", async () => {
   const calls = mockBackend();
   render(
@@ -322,9 +342,12 @@ test("contact changes are atomic, cancelable, and only first name is used", asyn
   fireEvent.change(field, { target: { value: "Kim Nguyen" } });
   fireEvent.click(screen.getByText("Cancel"));
   expect(field).toHaveValue("River Lee");
+  expect(mockPush).toHaveBeenCalledWith("/my-learning");
+  mockPush.mockClear();
   fireEvent.change(field, { target: { value: "Kim Nguyen" } });
   fireEvent.click(screen.getByText("Save changes"));
   await screen.findByText(/Hello Kim,/);
+  expect(mockPush).toHaveBeenCalledWith("/my-learning");
   expect(screen.getByText(/what you think, Kim/)).toHaveAttribute(
     "href",
     "/feedback?returnTo=%2F",

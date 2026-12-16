@@ -16,7 +16,14 @@ export default function AccountPanel({
       </p>
     );
   if (status === "disabled")
-    return <p className="section-shell">Accounts are not available.</p>;
+    return (
+      <section className="section-shell section">
+        <h1>Accounts are not available.</h1>
+        <Link href="/materials" className="text-link">
+          Browse the Training Library
+        </Link>
+      </section>
+    );
   return <Invitation issue={reason ?? status} />;
 }
 function Invitation({ issue }: Readonly<{ issue: string }>) {
