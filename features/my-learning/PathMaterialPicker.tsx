@@ -3,9 +3,11 @@
 import { useEffect, useId, useState } from "react";
 import type { GatewayMaterialPage } from "@/lib/gateway/types";
 import { catalogPlainText } from "@/features/training-library/presentation";
+import TopicIcon from "@/features/training-library/TopicIcon";
 import type { Bookmark } from "./api";
 
 interface MaterialChoice {
+  iconKey?: string | null;
   id: string;
   title: string;
 }
@@ -21,7 +23,7 @@ async function loadCatalog(
   try {
     const query = new URLSearchParams({
       page: String(page),
-      pageSize: "10",
+      pageSize: "6",
       sort: "title",
     });
     if (term) query.set("term", term);
@@ -35,7 +37,8 @@ async function loadCatalog(
       page,
       search: term,
       more: page < data.totalPages,
-      items: data.items.map(({ id, title }) => ({
+      items: data.items.map(({ id, title, iconKey }) => ({
+        iconKey,
         id,
         title: catalogPlainText(title) || "Untitled material",
       })),
@@ -57,31 +60,39 @@ function MaterialChoices({
   if (!choices) return <p role="status">Loading materials...</p>;
   if (!choices.length) return <p role="status">No matching materials.</p>;
   return (
-    <>
+    <div className="pilot-grid">
       {choices.map((material) => (
-        <label key={material.id}>
-          <input
-            type="checkbox"
-            checked={selected.includes(material.id)}
+        <article className="pilot-card" key={material.id}>
+          <TopicIcon iconKey={material.iconKey} />
+          <h4>{material.title}</h4>
+          <button
+            type="button"
             disabled={selected.includes(material.id)}
-            onChange={() => {
+            className="text-link"
+            aria-label={`Add ${material.title} to path`}
+            onClick={() => {
               onAdd(material);
             }}
-          />{" "}
-          {material.title}
-        </label>
+          >
+            {selected.includes(material.id)
+              ? `Step ${String(selected.indexOf(material.id) + 1)}`
+              : "Add to path"}
+          </button>
+        </article>
       ))}
-    </>
+    </div>
   );
 }
 
 // eslint-disable-next-line complexity, max-lines-per-function -- Keep the source, search, and pagination controls together.
 export default function PathMaterialPicker({
   bookmarks,
+  icons,
   titles,
   selected,
   onAdd,
 }: Readonly<{
+  icons?: Record<string, string | null | undefined>;
   bookmarks: Bookmark[];
   titles: Map<string, string>;
   selected: string[];
@@ -119,6 +130,9 @@ export default function PathMaterialPicker({
       ? bookmarks
           .map(({ materialId }) => ({
             id: materialId,
+            iconKey: Object.entries(icons ?? {}).find(
+              ([key]) => key === materialId,
+            )?.[1],
             title: titles.get(materialId) ?? `Material ${materialId}`,
           }))
           .filter(({ title }) =>
@@ -126,6 +140,8 @@ export default function PathMaterialPicker({
           )
       : catalog?.items;
 
+  const more =
+    source === "library" ? catalog?.more : (choices?.length ?? 0) > page * 6;
   return (
     <fieldset className="path-picker">
       <legend>Add materials</legend>
@@ -176,9 +192,17 @@ export default function PathMaterialPicker({
           </button>
         </p>
       ) : (
-        <MaterialChoices choices={choices} selected={selected} onAdd={onAdd} />
+        <MaterialChoices
+          choices={
+            source === "bookmarks"
+              ? choices?.slice((page - 1) * 6, page * 6)
+              : choices
+          }
+          selected={selected}
+          onAdd={onAdd}
+        />
       )}
-      {source === "library" && catalog && (page > 1 || catalog.more) ? (
+      {page > 1 || more ? (
         <div className="learner-actions" aria-label="Material search pages">
           <button
             className="button button--secondary"
@@ -193,7 +217,11 @@ export default function PathMaterialPicker({
           <button
             className="button button--secondary"
             type="button"
-            disabled={!catalog.more}
+            disabled={
+              source === "library"
+                ? !catalog?.more
+                : (choices?.length ?? 0) <= page * 6
+            }
             onClick={() => {
               setPage(page + 1);
             }}

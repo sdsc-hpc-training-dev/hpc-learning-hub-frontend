@@ -1,0 +1,418 @@
+"use client";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import Link from "next/link";
+import { ArrowUp, Star, Route } from "lucide-react";
+import { catalogPlainText } from "@/features/training-library/presentation";
+import TopicIcon from "@/features/training-library/TopicIcon";
+import type { LearnerRequest } from "@/features/auth/api";
+import { query, setBookmark, type Results, type Row, type Kind } from "./api";
+
+function Pager({
+  results,
+  size,
+  go,
+  label,
+}: Readonly<{
+  results: Results;
+  size: number;
+  go: (page: number) => void;
+  label: string;
+}>) {
+  const { range, total, page } = results;
+  const last = Math.ceil(total / size);
+  return (
+    <nav className="pilot-actions" aria-label={label}>
+      <span>
+        {range[0]}–{range[1]} of {total}
+      </span>
+      {last > 1 && (
+        <>
+          <button
+            disabled={page === 1}
+            onClick={() => {
+              go(page - 1);
+            }}
+          >
+            Previous
+          </button>
+          <select
+            aria-label={label + " page"}
+            value={page}
+            onChange={(e) => {
+              go(Number(e.target.value));
+            }}
+          >
+            {Array.from({ length: last }, (_, i) => (
+              <option value={i + 1} key={i}>
+                Page {i + 1}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={page === last}
+            onClick={() => {
+              go(page + 1);
+            }}
+          >
+            Next
+          </button>
+        </>
+      )}
+    </nav>
+  );
+}
+function hint(id: string, delay: number, show: (id: string) => void) {
+  const pending = setTimeout(() => {
+    show(id);
+  }, delay);
+  const expire = setTimeout(() => {
+    if (document.activeElement?.id !== "pilot-jump") show("");
+  }, delay + 2500);
+  return () => {
+    clearTimeout(pending);
+    clearTimeout(expire);
+  };
+}
+
+function animate(node: HTMLElement, from: DOMRect) {
+  const to = node.getBoundingClientRect();
+  node.animate(
+    [
+      {
+        transform: `translate(${String(from.left - to.left)}px,${String(from.top - to.top)}px)`,
+      },
+      { transform: "none" },
+    ],
+    { duration: 560, easing: "cubic-bezier(.23,1,.32,1)" },
+  );
+}
+function originBounds(button: HTMLButtonElement) {
+  return (button.closest("article") ?? button).getBoundingClientRect();
+}
+function shiftCards(cards: HTMLElement[], before: Map<string, DOMRect>) {
+  for (const card of cards) {
+    const prior = before.get(card.dataset.discover ?? "");
+    if (prior) animate(card, prior);
+  }
+}
+function focusNext(cards: HTMLElement[], index: number, root: HTMLElement) {
+  const next =
+    cards[Math.min(index, cards.length - 1)]?.querySelector("button") ?? root;
+  next.focus({ preventScroll: true });
+}
+function unavailable(pending: boolean, row: Row) {
+  return pending || (!row.saved && !row.available);
+}
+function limitPage(requested: number, total: number, size: number) {
+  return Math.min(requested, Math.max(1, Math.ceil(total / size)));
+}
+// eslint-disable-next-line complexity, max-lines-per-function -- Coordinate both grids with the same snapshot, revision and pending animation.
+export default function Collection({
+  request,
+  kind,
+  updated,
+}: Readonly<{
+  request: LearnerRequest;
+  kind: Kind;
+  updated: (page: Results) => void;
+}>) {
+  const [savedPage, savePage] = useState(1);
+  const [page, go] = useState(1);
+  const [terms, find] = useState("");
+  const [include, includeSaved] = useState(false);
+  const [attempt, refresh] = useState(0);
+  const [results, setResults] = useState<{ saved: Results; other: Results }>();
+  const [error, fail] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [announcement, announce] = useState("");
+  const [jump, show] = useState("");
+  const [removed, keep] = useState<Row[]>([]);
+  const clear = useRef<() => void>(() => undefined);
+  const panel = useRef<HTMLDivElement>(null);
+  const old = useRef<Map<string, DOMRect>>(new Map());
+  const promotion = useRef<{ id: string; index: number; from: DOMRect } | null>(
+    null,
+  );
+  const material = kind === "material";
+  const noun = material ? "material" : "public path";
+  useEffect(
+    () => () => {
+      clear.current();
+    },
+    [],
+  );
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(
+      () => {
+        async function load() {
+          const saved = await query(request, kind, "saved", savedPage);
+          const other = await query(request, kind, "discover", page, {
+            ...(material ? { terms, includeSaved: include } : {}),
+            revision: saved.revision,
+            snapshot: saved.snapshot,
+          });
+          if (current) {
+            const safeSaved = limitPage(savedPage, saved.total, 6);
+            const safePage = limitPage(page, other.total, material ? 6 : 3);
+            if (safeSaved !== savedPage || safePage !== page) {
+              savePage(safeSaved);
+              go(safePage);
+              return;
+            }
+            setResults({ saved, other });
+            updated(saved);
+            fail(false);
+            setPending(false);
+          }
+        }
+        void load().catch(() => {
+          if (current) {
+            fail(true);
+            setPending(false);
+            clear.current();
+            show("");
+            capturePositions();
+            promotion.current = null;
+          }
+        });
+      },
+      terms ? 160 : 0,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [
+    request,
+    savedPage,
+    kind,
+    material,
+    page,
+    terms,
+    include,
+    attempt,
+    updated,
+  ]);
+  function capturePositions() {
+    old.current.clear();
+    panel.current
+      ?.querySelectorAll<HTMLElement>("[data-discover]")
+      .forEach((node) =>
+        old.current.set(
+          node.dataset.discover ?? "",
+          node.getBoundingClientRect(),
+        ),
+      );
+  }
+
+  useLayoutEffect(() => {
+    const root = panel.current;
+    const moved = promotion.current;
+    if (!root || !moved || !results) return;
+    promotion.current = null;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const cards = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-discover]"),
+    );
+    const target = document.getElementById("saved-" + moved.id);
+    if (!reduce) {
+      if (target) animate(target, moved.from);
+      shiftCards(cards, old.current);
+    }
+    focusNext(cards, moved.index, root);
+    if (target) clear.current = hint(moved.id, reduce ? 250 : 810, show);
+  }, [results]);
+  async function toggle(
+    row: Row,
+    discover: boolean,
+    index: number,
+    button: HTMLButtonElement,
+  ) {
+    if (!results || pending) return;
+    clear.current();
+    show("");
+    setPending(true);
+    fail(false);
+    const from = originBounds(button);
+    try {
+      await setBookmark(
+        request,
+        kind,
+        row.id,
+        !row.saved,
+        results.saved.revision,
+      );
+      announce(`${row.saved ? "Removed" : "Bookmarked"}: ${row.title ?? noun}`);
+      if (!discover && row.saved)
+        keep((items) => [...items, { ...row, saved: false }]);
+      else keep((items) => items.filter((item) => item.id !== row.id));
+      if (!row.saved) {
+        savePage(1);
+        if (discover) {
+          capturePositions();
+          promotion.current = { id: row.id, index, from };
+        }
+      }
+      refresh((n) => n + 1);
+    } catch {
+      fail(true);
+      setPending(false);
+    }
+  }
+  function card(row: Row, index: number, discover = false) {
+    const title = catalogPlainText(row.title) || "Unavailable " + noun;
+    const href =
+      (material ? "/materials/" : "/learning-paths/") +
+      encodeURIComponent(row.id);
+    return (
+      <article
+        key={row.id}
+        id={discover ? undefined : "saved-" + row.id}
+        tabIndex={-1}
+        data-discover={discover ? row.id : undefined}
+        className="pilot-card"
+      >
+        <div className="pilot-row">
+          {material ? (
+            <TopicIcon iconKey={row.iconKey} />
+          ) : (
+            <strong>
+              <Route size={18} aria-hidden /> Public path
+            </strong>
+          )}
+          <button
+            type="button"
+            className="pilot-star"
+            disabled={unavailable(pending, row)}
+            aria-pressed={row.saved}
+            aria-label={"Bookmark: " + title}
+            title={row.saved ? "Remove bookmark" : "Bookmark " + noun}
+            onClick={(e) => void toggle(row, discover, index, e.currentTarget)}
+          >
+            <Star
+              size={21}
+              fill={row.saved ? "currentColor" : "none"}
+              aria-hidden
+            />
+          </button>
+        </div>
+        <h3>{title}</h3>
+        <p>{catalogPlainText(row.description)}</p>
+        {row.available ? (
+          <Link href={href}>View {noun} →</Link>
+        ) : (
+          <span>Currently unavailable</span>
+        )}
+      </article>
+    );
+  }
+  const saved = results?.saved,
+    other = results?.other;
+  const retained = removed.filter(
+    (row) => !saved?.items.some((i) => i.id === row.id),
+  );
+  return (
+    <div ref={panel} tabIndex={-1}>
+      <span role="status" className="sr-only">
+        {announcement}
+      </span>
+      {error && (
+        <p role="alert">
+          Couldn’t update this list.{" "}
+          <button
+            onClick={() => {
+              refresh((n) => n + 1);
+            }}
+          >
+            Reload
+          </button>
+        </p>
+      )}
+      <h2>{material ? "Bookmarked materials" : "Saved public paths"}</h2>
+      {!material && <p>These are the original paths curated by SDSC.</p>}
+      {saved && (
+        <>
+          {!saved.total && !retained.length && <p>No saved {noun}s yet.</p>}
+          <div className="pilot-grid">
+            {saved.items.map((row, i) => card(row, i))}
+            {retained.map((row, i) => card(row, i))}
+          </div>
+          {saved.total > 6 && (
+            <Pager results={saved} label="Saved" size={6} go={savePage} />
+          )}
+        </>
+      )}
+      <h2>{material ? "More to explore" : "More public paths"}</h2>
+      {material && (
+        <div className="pilot-actions">
+          <input
+            type="search"
+            aria-label="Search the Training Library"
+            placeholder="Search the Training Library"
+            value={terms}
+            maxLength={250}
+            onChange={(e) => {
+              find(e.target.value);
+              go(1);
+            }}
+          />
+          <button
+            onClick={() => {
+              find("");
+              go(1);
+            }}
+          >
+            Clear
+          </button>
+          <label>
+            <input
+              type="checkbox"
+              checked={include}
+              onChange={(e) => {
+                includeSaved(e.target.checked);
+                go(1);
+              }}
+            />{" "}
+            Include bookmarked materials
+          </label>
+        </div>
+      )}
+      {other ? (
+        <>
+          <div className="pilot-grid">
+            {other.items.map((row, i) => card(row, i, true))}
+          </div>
+          {!other.total && <p>No matching {noun}s.</p>}
+          <Pager
+            results={other}
+            size={material ? 6 : 3}
+            label="Discovery"
+            go={go}
+          />
+        </>
+      ) : (
+        !error && <p role="status">Loading...</p>
+      )}
+      {jump && (
+        <a
+          id="pilot-jump"
+          className="pilot-jump"
+          href={"#saved-" + jump}
+          onBlur={() => {
+            show("");
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            document.getElementById("saved-" + jump)?.focus();
+            show("");
+          }}
+        >
+          <ArrowUp aria-hidden /> Check your new bookmarked {noun}
+        </a>
+      )}
+    </div>
+  );
+}

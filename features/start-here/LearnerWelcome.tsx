@@ -9,7 +9,8 @@ export function LearnerWelcome() {
   if (!profile?.displayName) return null;
   return (
     <p className="learner-welcome">
-      Hello {profile.displayName}, ready to learn something new today?
+      Hello {profile.displayName.split(" ")[0]}, ready to learn something new
+      today?
     </p>
   );
 }
@@ -19,7 +20,7 @@ export function HomeFeedbackLink() {
   return (
     <Link href="/feedback?returnTo=%2F">
       {profile?.displayName
-        ? `Let us know what you think, ${profile.displayName}`
+        ? `Let us know what you think, ${profile.displayName.split(" ")[0]}`
         : feedbackLinkLabel}
     </Link>
   );

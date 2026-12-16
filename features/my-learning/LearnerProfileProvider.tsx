@@ -9,7 +9,12 @@ import {
 } from "react";
 import { useSession } from "@/features/auth/SessionProvider";
 import type { LearnerRequest } from "@/features/auth/api";
-import { getProfile, saveProfile, type LearnerProfile } from "./api";
+import {
+  getProfile,
+  saveProfile,
+  type LearnerProfile,
+  type ProfilePatch,
+} from "./api";
 
 interface ProfileState {
   request: LearnerRequest;
@@ -21,7 +26,7 @@ interface ProfileContext {
   profile?: LearnerProfile;
   failed?: boolean;
   retry?: () => void;
-  save?: (name: string | null) => Promise<void>;
+  save?: (patch: ProfilePatch) => Promise<LearnerProfile>;
 }
 
 const Context = createContext<ProfileContext>({});
@@ -29,7 +34,7 @@ const Context = createContext<ProfileContext>({});
 export function LearnerProfileProvider({
   children,
 }: Readonly<{ children: ReactNode }>) {
-  const { privateRequest } = useSession();
+  const { privateRequest, reloadBookmarks } = useSession();
   const [state, setState] = useState<ProfileState>();
   const [attempt, setAttempt] = useState(0);
   const current =
@@ -52,6 +57,9 @@ export function LearnerProfileProvider({
   }, [privateRequest, attempt]);
 
   const profile = current?.profile;
+  useEffect(() => {
+    if (profile?.setupComplete) void reloadBookmarks().catch(() => undefined);
+  }, [profile?.setupComplete, reloadBookmarks]);
   const value: ProfileContext = {
     profile,
     failed: current?.failed,
@@ -61,17 +69,18 @@ export function LearnerProfileProvider({
     },
     save:
       privateRequest && profile
-        ? async (name) => {
+        ? async (patch) => {
             const updated = await saveProfile(
               privateRequest,
-              name,
-              profile.topics,
+              profile.revision,
+              patch,
             );
             setState((latest) =>
               latest?.request === privateRequest
                 ? { request: privateRequest, profile: updated }
                 : latest,
             );
+            return updated;
           }
         : undefined,
   };

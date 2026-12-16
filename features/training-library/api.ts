@@ -207,6 +207,7 @@ export function normalizeMaterial(material: GatewayMaterial): CatalogMaterial {
 
   return {
     id: material.id,
+    iconKey: material.iconKey,
     title,
     description,
     summary: description,

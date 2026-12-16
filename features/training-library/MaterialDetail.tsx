@@ -1,3 +1,4 @@
+import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
 import InlineError from "@/components/ui/InlineError";
 import type { CatalogMaterial } from "@/lib/gateway/types";
@@ -103,6 +104,7 @@ export default function MaterialDetail({
               {material.series ?? "SDSC training material"}
             </span>
             <div className="material-title-row">
+              <TopicIcon iconKey={material.iconKey} />
               <h1>{title}</h1>
               <SaveMaterialButton materialId={material.id} placement="detail" />
             </div>

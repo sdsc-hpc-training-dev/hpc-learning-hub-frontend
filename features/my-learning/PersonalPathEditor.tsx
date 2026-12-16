@@ -5,8 +5,8 @@ import { savePath, type Bookmark, type PersonalPath } from "./api";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import PathMaterialPicker from "./PathMaterialPicker";
 
-const titleLimit = 200;
-const descriptionLimit = 5000;
+const titleLimit = 100;
+const descriptionLimit = 500;
 
 // eslint-disable-next-line complexity, max-lines-per-function
 export default function PersonalPathEditor({
@@ -14,16 +14,27 @@ export default function PersonalPathEditor({
   bookmarks,
   privateRequest,
   titles = {},
+  icons,
+  collectionRevision,
   onSaved,
   onCancel,
 }: Readonly<{
   path?: PersonalPath;
   bookmarks: Bookmark[];
   privateRequest: LearnerRequest;
+  collectionRevision?: number;
+  icons?: Record<string, string | null | undefined>;
   titles?: Record<string, string>;
   onSaved: () => Promise<void>;
   onCancel: () => void;
 }>) {
+  const operation = useRef<{ input: string; id: string } | null>(null);
+  const [goal, setGoal] = useState(path?.goal ?? "");
+  const source = (id: string) => {
+    if (path?.items.some((item) => item.materialId === id)) return "existing";
+    if (bookmarks.some((item) => item.materialId === id)) return "bookmarks";
+    return "library";
+  };
   const formId = useId();
   const [title, setTitle] = useState(path?.title ?? "");
   const titleInput = useRef<HTMLInputElement>(null);
@@ -67,15 +78,23 @@ export default function PersonalPathEditor({
     setPending(true);
     setError(false);
     try {
+      const serialized = JSON.stringify([title, description, goal, ids]);
+      if (operation.current?.input !== serialized)
+        operation.current = { input: serialized, id: crypto.randomUUID() };
       await savePath(
         privateRequest,
         {
           title: title.trim(),
+          goal: goal.trim() || null,
+          operationId: operation.current.id,
+          collectionRevision,
+          revision: path?.revision,
           description: description.trim() || null,
           ...(!path || itemsChanged
             ? {
                 items: ids.map((materialId, position) => ({
                   materialId,
+                  source: source(materialId),
                   position,
                 })),
               }
@@ -132,6 +151,17 @@ export default function PersonalPathEditor({
         {description.length} / {descriptionLimit.toLocaleString("en-US")}{" "}
         characters
       </p>
+      <label>
+        What’s your goal with this path? (optional)
+        <textarea
+          value={goal}
+          maxLength={250}
+          onChange={(event) => {
+            setGoal(event.target.value);
+          }}
+        />
+      </label>
+      <p className="learner-field-count">{goal.length} / 250 characters</p>
       <fieldset>
         <legend>Materials in this path</legend>
         {!ids.length ? <p>No materials added yet.</p> : null}
@@ -187,6 +217,7 @@ export default function PersonalPathEditor({
         </ol>
       </fieldset>
       <PathMaterialPicker
+        icons={icons}
         bookmarks={bookmarks}
         titles={titleMap}
         selected={ids}

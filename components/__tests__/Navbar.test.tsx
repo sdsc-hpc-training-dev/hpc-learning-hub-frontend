@@ -183,8 +183,8 @@ describe("Navbar - Interactions", () => {
   });
 });
 
-describe("Navbar - Active Page Detection", () => {
-  it("keeps signed-in account actions out of the main navigation", () => {
+describe("Navbar - Account navigation", () => {
+  it("includes signed-in account actions in the main navigation", () => {
     (usePathname as jest.Mock).mockReturnValue("/account");
     jest
       .mocked(useSession)
@@ -192,11 +192,19 @@ describe("Navbar - Active Page Detection", () => {
         typeof useSession
       >);
     render(<Navbar />);
-    expect(screen.queryByRole("link", { name: "My Account" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "My Account" })).toHaveAttribute(
+      "href",
+      "/account",
+    );
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "My Learning" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "My Learning" })).toHaveAttribute(
+      "href",
+      "/my-learning",
+    );
     expect(screen.queryByRole("link", { name: "Account" })).toBeNull();
   });
+});
+describe("Navbar - Active Page Detection", () => {
   it("keeps a series materials drill-down under Programs & Series", () => {
     (usePathname as jest.Mock).mockReturnValue("/programs/materials");
     render(<Navbar />);

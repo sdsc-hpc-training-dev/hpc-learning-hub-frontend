@@ -4,6 +4,8 @@ import { Suspense, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import SignOutButton from "@/features/auth/SignOutButton";
+import { BookOpen, User } from "lucide-react";
 import { useSession } from "@/features/auth/SessionProvider";
 import FeedbackLink from "@/features/feedback/FeedbackLink";
 import { utilityFeedbackLabel } from "@/features/feedback/links";
@@ -121,6 +123,25 @@ export default function Navbar() {
               {label}
             </Link>
           ))}
+          {status === "signed-in" && (
+            <div className="nav-account-actions">
+              <Link
+                href="/my-learning"
+                onClick={closeMenus}
+                aria-current={isCurrent(pathname, "/my-learning")}
+              >
+                <BookOpen size={18} aria-hidden /> My Learning
+              </Link>
+              <Link
+                href="/account"
+                onClick={closeMenus}
+                aria-current={isCurrent(pathname, "/account")}
+              >
+                <User size={18} aria-hidden /> My Account
+              </Link>
+              <SignOutButton />
+            </div>
+          )}
           {status !== "disabled" &&
           status !== "checking" &&
           status !== "signed-in" ? (

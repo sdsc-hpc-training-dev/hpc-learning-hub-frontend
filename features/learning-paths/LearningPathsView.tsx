@@ -1,3 +1,4 @@
+import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
 import InlineError from "@/components/ui/InlineError";
 import type { LearningPath, LearningPathItem } from "@/lib/gateway/types";
@@ -146,6 +147,7 @@ function PathStep({
       <div>
         <h3>
           <Link href={`/materials/${encodeURIComponent(item.material.id)}`}>
+            <TopicIcon compact iconKey={item.material.iconKey} />{" "}
             {catalogPlainText(item.material.title) ||
               "Untitled training material"}
           </Link>

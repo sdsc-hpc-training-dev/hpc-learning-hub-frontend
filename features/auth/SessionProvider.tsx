@@ -188,9 +188,7 @@ export function SessionProvider({
     },
     [privateRequest],
   );
-  useEffect(() => {
-    if (privateRequest) void reloadBookmarks().catch(() => undefined);
-  }, [privateRequest, reloadBookmarks]);
+
   const value = useMemo(
     () => ({
       ...fallback,

@@ -30,6 +30,7 @@ export interface GatewayEventSeries {
 }
 
 export interface GatewayMaterial {
+  iconKey?: string | null;
   id: string;
   title: string | null;
   description: string | null;
@@ -59,6 +60,7 @@ export interface CatalogResource {
 }
 
 export interface CatalogMaterial {
+  iconKey?: string | null;
   id: string;
   title: string;
   description?: string | null;
@@ -76,6 +78,7 @@ export interface CatalogMaterial {
 }
 
 export interface LearningPathMaterial {
+  iconKey?: string | null;
   id: string;
   title: string | null;
   description: string | null;

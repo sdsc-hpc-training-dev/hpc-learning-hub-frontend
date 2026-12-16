@@ -5,6 +5,7 @@ import Script from "next/script";
 import Navbar from "@/components/Navbar";
 import SiteFooter from "@/components/SiteFooter";
 import { ToastProvider } from "@/components/ui/ToastProvider";
+import "@/features/my-learning/private.css";
 import { SessionProvider } from "@/features/auth/SessionProvider";
 import { LearnerProfileProvider } from "@/features/my-learning/LearnerProfileProvider";
 import "./globals.css";
@@ -49,7 +50,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </LearnerProfileProvider>
           </SessionProvider>
         </ToastProvider>
-        {umamiScriptUrl && umamiWebsiteId ? (
+        {process.env.ENABLE_ACCOUNTS !== "true" &&
+        umamiScriptUrl &&
+        umamiWebsiteId ? (
           <Script
             src={umamiScriptUrl}
             data-website-id={umamiWebsiteId}

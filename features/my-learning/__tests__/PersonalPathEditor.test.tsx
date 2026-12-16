@@ -21,8 +21,8 @@ test("creates a path with selected materials in the chosen order", async () => {
   fireEvent.change(screen.getByLabelText("Title"), {
     target: { value: "Sequence" },
   });
-  fireEvent.click(screen.getByLabelText("Material one"));
-  fireEvent.click(screen.getByLabelText("Material two"));
+  fireEvent.click(screen.getByLabelText("Add Material one to path"));
+  fireEvent.click(screen.getByLabelText("Add Material two to path"));
   fireEvent.click(screen.getByRole("button", { name: "Move Material two up" }));
   fireEvent.click(screen.getByRole("button", { name: "Save path" }));
   await waitFor(() => {
@@ -31,9 +31,11 @@ test("creates a path with selected materials in the chosen order", async () => {
       {
         title: "Sequence",
         description: null,
+        goal: null,
+        operationId: expect.any(String) as unknown,
         items: [
-          { materialId: "two", position: 0 },
-          { materialId: "one", position: 1 },
+          { materialId: "two", source: "bookmarks", position: 0 },
+          { materialId: "one", source: "bookmarks", position: 1 },
         ],
       },
       undefined,
@@ -69,7 +71,7 @@ test("adds a Training Library material without a bookmark", async () => {
       target: { value: "Slurm jobs" },
     });
     fireEvent.click(
-      await screen.findByRole("checkbox", { name: "Slurm jobs" }),
+      await screen.findByRole("button", { name: "Add Slurm jobs to path" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save path" }));
     expect(fetchMock).toHaveBeenCalledWith(
@@ -82,7 +84,11 @@ test("adds a Training Library material without a bookmark", async () => {
         {
           title: "Slurm",
           description: null,
-          items: [{ materialId: "library-only", position: 0 }],
+          goal: null,
+          operationId: expect.any(String) as unknown,
+          items: [
+            { materialId: "library-only", source: "library", position: 0 },
+          ],
         },
         undefined,
       );
@@ -114,7 +120,12 @@ test("metadata-only edit preserves unavailable items", async () => {
   await waitFor(() => {
     expect(savePath).toHaveBeenCalledWith(
       privateRequest,
-      { title: "New", description: null },
+      {
+        title: "New",
+        description: null,
+        goal: null,
+        operationId: expect.any(String) as unknown,
+      },
       "p",
     );
   });

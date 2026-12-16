@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -13,6 +14,7 @@ import {
   LearnerWelcome,
 } from "@/features/start-here/LearnerWelcome";
 import type { ReactNode } from "react";
+import SignOutButton from "@/features/auth/SignOutButton";
 import MyLearningView from "../MyLearningView";
 import SaveMaterialButton from "../SaveMaterialButton";
 
@@ -38,10 +40,12 @@ const bookmarks = [
 const initialPath = {
   id: "path-1",
   title: "Original path",
+  revision: 1,
   description: null,
   items: [
     {
       materialId: "one",
+      material: { id: "one", title: "First material" },
       position: 0,
     },
     {
@@ -69,14 +73,23 @@ function requestUrl(input: RequestInfo | URL) {
 }
 
 // eslint-disable-next-line max-lines-per-function -- Keep the fixture state and HTTP contract together.
-function mockBackend(anonymous = false, empty = false, logoutStatus = 204) {
+function mockBackend(
+  anonymous = false,
+  empty = false,
+  logoutStatus = 204,
+  setupComplete = true,
+) {
   let saved = empty ? [] : [...bookmarks];
   let paths = empty ? [] : [initialPath];
   let profile = {
-    displayName: null as string | null,
+    displayName: setupComplete ? "River Lee" : (null as string | null),
     email: "learner@example.test",
     topics: [] as string[],
-    setupComplete: false,
+    setupComplete,
+    revision: 0,
+    preferencesAvailable: true,
+    preferences: {},
+    vocabularyVersion: "pilot-1",
   };
   // eslint-disable-next-line complexity, sonarjs/cognitive-complexity, max-lines-per-function
   const fetchMock = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -98,6 +111,46 @@ function mockBackend(anonymous = false, empty = false, logoutStatus = 204) {
       );
     if (url === "/api/v1/me/bookmarks" && method === "GET")
       return Promise.resolve(reply(saved));
+    if (url === "/api/v1/me/collections/query") {
+      const { view, kind } = JSON.parse(
+        typeof init?.body === "string" ? init.body : "{}",
+      ) as {
+        view: string;
+        kind: string;
+      };
+      const rows = bookmarks.map((b) => ({
+        id: b.materialId,
+        saved: saved.includes(b),
+        available: true,
+        title: b.materialId === "one" ? "First material" : "Second material",
+      }));
+      const items =
+        kind === "material"
+          ? rows.filter((i) => i.saved === (view === "saved"))
+          : [];
+      return Promise.resolve(
+        reply({
+          items,
+          revision: 0,
+          page: 1,
+          range: [1, items.length],
+          total: items.length,
+          counts: {
+            material: saved.length,
+            publicPath: 0,
+            personal: paths.length,
+          },
+          snapshot: "s",
+        }),
+      );
+    }
+    if (url === "/api/v1/me/collections/material/one" && method === "PUT") {
+      const body = typeof init?.body === "string" ? init.body : "{}";
+      saved = body.includes('"saved":true')
+        ? [...saved, bookmarks[0]]
+        : saved.filter((b) => b.materialId !== "one");
+      return Promise.resolve(reply({ revision: 1 }));
+    }
     if (url === "/api/v1/me/bookmarks" && method === "POST") {
       saved = [...saved, bookmarks[0]];
       return Promise.resolve(reply(bookmarks[0], 201));
@@ -174,209 +227,173 @@ test("a denied callback shows a friendly sign-in retry without displaying query 
   );
 });
 
-test("My Learning signs out through the bound session and hides private content", async () => {
-  const fetchMock = mockBackend();
-  render(
-    <SessionProvider>
-      <MyLearningView />
-    </SessionProvider>,
-  );
-  await screen.findByRole("heading", { name: "Original path" });
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-  expect(
-    await screen.findByRole("link", { name: "Sign in to view My Learning" }),
-  ).toHaveAttribute("href", "/account");
-  expect(
-    screen.queryByRole("button", { name: "Sign out" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("heading", { name: "Original path" }),
-  ).not.toBeInTheDocument();
-  expect(fetchMock).toHaveBeenCalledWith(
-    "/api/v1/auth/logout",
-    expect.objectContaining({ method: "POST", credentials: "same-origin" }),
-  );
-});
-
-test("a failed sign-out leaves My Learning visible and lets the learner retry", async () => {
-  mockBackend(false, false, 503);
-  render(
-    <SessionProvider>
-      <MyLearningView />
-    </SessionProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Sign-out could not be completed",
-  );
-  expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
-  expect(
-    await screen.findByRole("heading", { name: "Original path" }),
-  ).toBeInTheDocument();
-});
-
-test("removing a bookmark keeps the row visible until the learner leaves My Learning", async () => {
-  const fetchMock = mockBackend();
-  render(
-    <SessionProvider>
-      <MyLearningView />
-    </SessionProvider>,
-  );
-  const savedSection = await screen.findByRole("region", {
-    name: "Saved materials",
+beforeEach(() => {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+    close(this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
   });
-  const link = await within(savedSection).findByRole("link", {
-    name: "First material",
-  });
-  const row = link.closest("li");
-  expect(row).not.toBeNull();
-  fireEvent.click(
-    within(row as HTMLElement).getByRole("button", {
-      name: "Bookmark material",
-      pressed: true,
-    }),
+});
+test.each([204, 503])(
+  "bound logout clears private content only on success (%i)",
+  async (status) => {
+    const calls = mockBackend(false, false, status);
+    render(
+      <SessionProvider>
+        <SignOutButton />
+        <MyLearningView />
+      </SessionProvider>,
+    );
+    await screen.findByText("Bookmarked materials");
+    fireEvent.click(screen.getByText("Sign out"));
+    if (status === 204) {
+      await screen.findByText(/Sign in with CILogon/);
+      expect(screen.queryByText("Bookmarked materials")).toBeNull();
+    } else {
+      await screen.findByText(/Sign-out could not/);
+      expect(screen.getByText("Sign out")).toBeEnabled();
+      expect(screen.getByText("Bookmarked materials")).toBeVisible();
+    }
+    expect(calls).toHaveBeenCalledWith(
+      "/api/v1/auth/logout",
+      expect.objectContaining({ method: "POST" }),
+    );
+  },
+);
+test("unstar is reversible and saved public paths remain separate", async () => {
+  mockBackend();
+  render(
+    <SessionProvider>
+      <MyLearningView />
+    </SessionProvider>,
   );
+  const star = await screen.findByRole("button", {
+    name: "Bookmark: First material",
+    pressed: true,
+  });
+  fireEvent.click(star);
   await waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/me/bookmarks/one",
-      expect.objectContaining({ method: "DELETE", credentials: "same-origin" }),
+    expect(document.querySelector("#saved-one button")).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
   });
+  fireEvent.click(
+    screen.getAllByRole("button", { name: /Bookmark: First material/ })[0],
+  );
   await waitFor(() => {
-    expect(
-      within(row as HTMLElement).getByRole("button", {
-        name: "Bookmark material",
-        pressed: false,
-      }),
-    ).toBeInTheDocument();
+    expect(document.querySelector("#saved-one button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
-  expect(link).toBeInTheDocument();
-  expect(
-    within(savedSection).getByRole("link", { name: "Second material" }),
-  ).toBeInTheDocument();
-  expect(
-    within(savedSection).getByRole("link", {
-      name: "Find more materials to save",
-    }),
-  ).toHaveAttribute("href", "/materials");
+  fireEvent.click(screen.getByRole("tab", { name: /Saved public/ }));
+  expect(await screen.findByText("No saved public paths yet.")).toBeVisible();
+  expect(screen.queryByText("First material")).toBeNull();
 });
-
-test("shows useful empty states without opening the path editor", async () => {
+test("empty accounts have no example paths or open editor", async () => {
   mockBackend(false, true);
   render(
     <SessionProvider>
       <MyLearningView />
     </SessionProvider>,
   );
-  expect(await screen.findByText("No learning paths yet.")).toBeInTheDocument();
-  expect(
-    screen.getByRole("link", { name: "Browse the Training Library" }),
-  ).toHaveAttribute("href", "/materials");
-  expect(
-    screen.getByRole("link", { name: "Go to my learning paths" }),
-  ).toHaveAttribute("href", "#personal-paths");
-  expect(
-    screen.queryByRole("textbox", { name: "Title" }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Create a path" }));
-  const title = screen.getByRole("textbox", { name: "Title" });
-  const description = screen.getByRole("textbox", { name: "Description" });
-  expect(title).toHaveFocus();
-  expect(title).toHaveAttribute("maxlength", "200");
-  expect(description).toHaveAttribute("maxlength", "5000");
-  fireEvent.change(title, { target: { value: "My path" } });
-  fireEvent.change(description, { target: { value: "Try Slurm" } });
-  expect(title).toHaveAccessibleDescription("7 / 200 characters");
-  expect(description).toHaveAccessibleDescription("9 / 5,000 characters");
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(
-    screen.queryByRole("textbox", { name: "Title" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.getByRole("heading", { name: "Personal learning paths" }),
-  ).toHaveFocus();
+  await screen.findByText("No saved materials yet.");
+  fireEvent.click(screen.getByRole("tab", { name: /My paths/ }));
+  expect(await screen.findByText(/haven’t created/)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
-
-test("Your profile saves the preferred name and shows private email and learning shortcuts", async () => {
-  mockBackend(false, true);
-  const view = render(
+test("contact changes are atomic, cancelable, and only first name is used", async () => {
+  const calls = mockBackend();
+  render(
     <SessionProvider>
       <AccountsPage />
       <LearnerWelcome />
       <HomeFeedbackLink />
     </SessionProvider>,
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Set up profile" }),
-  );
-  const name = screen.getByRole("textbox", { name: "Preferred name" });
-  expect(name).toHaveFocus();
-  expect(name).toHaveAttribute("maxlength", "80");
-  fireEvent.change(name, { target: { value: "Pilot Learner" } });
-  expect(name).toHaveAccessibleDescription("13 / 80 characters");
-  fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
   expect(
-    await screen.findByText("Preferred name: Pilot Learner"),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "Hello Pilot Learner, ready to learn something new today?",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole("link", {
-      name: "Let us know what you think, Pilot Learner",
-    }),
-  ).toHaveAttribute("href", "/feedback?returnTo=%2F");
-  view.unmount();
-  render(
-    <SessionProvider>
-      <AccountsPage />
-    </SessionProvider>,
-  );
-  expect(
-    await screen.findByText("Preferred name: Pilot Learner"),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/learner@example.test/)).toHaveTextContent(
-    "(private)",
-  );
-  expect(screen.getByRole("link", { name: "Saved materials" })).toHaveAttribute(
+    await screen.findByDisplayValue("learner@example.test"),
+  ).toHaveAttribute("readonly");
+  const field = screen.getByLabelText(/Preferred name/);
+  fireEvent.change(field, { target: { value: "Kim Nguyen" } });
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(field).toHaveValue("River Lee");
+  fireEvent.change(field, { target: { value: "Kim Nguyen" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await screen.findByText(/Hello Kim,/);
+  expect(screen.getByText(/what you think, Kim/)).toHaveAttribute(
     "href",
-    "/my-learning#saved-materials",
+    "/feedback?returnTo=%2F",
   );
-  expect(
-    screen.getByRole("link", { name: "Go to my learning paths" }),
-  ).toHaveAttribute("href", "/my-learning#personal-paths");
+  expect(calls).toHaveBeenCalledWith(
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.stringContaining("Kim Nguyen") as unknown,
+    }),
+  );
 });
-
-test("first-time learners are asked for an optional preferred name in My Learning", async () => {
-  const fetchMock = mockBackend(false, true);
+test("a required preferred name gates private reads and starts five optional questions", async () => {
+  const calls = mockBackend(false, false, 204, false);
   render(
     <SessionProvider>
       <MyLearningView />
     </SessionProvider>,
   );
+  const field = await screen.findByLabelText(/Preferred name/);
+  const button = screen.getByText("Continue");
+  for (const value of ["", "Li", "Sam-4", "a".repeat(51)]) {
+    fireEvent.change(field, { target: { value } });
+    expect(button).toBeDisabled();
+  }
+  expect(screen.queryByText(/Skip/)).toBeNull();
   expect(
-    await screen.findByRole("heading", { name: "What should we call you?" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole("textbox", { name: "Preferred name" }),
-  ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Keep browsing" }));
-  await waitFor(() => {
+    calls.mock.calls.some(([url]) => requestUrl(url).includes("/bookmarks")),
+  ).toBe(false);
+  fireEvent.change(field, { target: { value: "Renée Lee" } });
+  jest.useFakeTimers();
+  try {
+    await act(async () => {
+      await Promise.resolve();
+      fireEvent.click(button);
+    });
+    expect(screen.getByText("Thanks, Renée!")).toBeVisible();
+    act(() => {
+      jest.advanceTimersByTime(3825);
+    });
     expect(
-      screen.queryByRole("textbox", { name: "Preferred name" }),
-    ).toBeNull();
-  });
-  expect(fetchMock).toHaveBeenCalledWith(
-    "/api/v1/me/profile",
-    expect.objectContaining({
-      method: "PATCH",
-      body: JSON.stringify({ displayName: null, topics: [] }),
-    }),
-  );
+      screen.getByText("Hi Renée, what would you like to learn?"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByLabelText("Python"));
+    await act(async () => {
+      await Promise.resolve();
+      fireEvent.click(screen.getByText("Next"));
+    });
+    expect(screen.getByText("Got it, Renée!")).toBeVisible();
+    act(() => {
+      jest.advanceTimersByTime(2775);
+    });
+    fireEvent.click(screen.getByText("Back"));
+    expect(screen.getByLabelText("Python")).toBeChecked();
+    for (let i = 1; i < 5; i++) {
+      fireEvent.click(screen.getByText("Skip for now"));
+      expect(screen.getByText("No problem, Renée.")).toBeVisible();
+      act(() => {
+        jest.advanceTimersByTime(2100);
+      });
+      expect(
+        screen.getByText("Question " + String(i + 1) + " of 5 · Optional"),
+      ).toBeVisible();
+    }
+    expect(screen.getByText(/One last thing, Renée/)).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
 });
-
 test("a card bookmark updates the matching detail star without navigation", async () => {
   const fetchMock = mockBackend(false, true);
   render(
@@ -408,73 +425,41 @@ test("a card bookmark updates the matching detail star without navigation", asyn
     expect(card).toHaveAttribute("aria-pressed", "false");
   });
   expect(fetchMock).toHaveBeenCalledWith(
-    "/api/v1/me/bookmarks",
+    "/api/v1/me/collections/material/one",
     expect.objectContaining({
-      method: "POST",
-      body: JSON.stringify({ materialId: "one" }),
+      method: "PUT",
+      body: JSON.stringify({ saved: true, revision: 0 }),
     }),
   );
 });
 
-test("lets a learner skip setup and edit it later", async () => {
-  mockBackend(false, true);
-  render(
-    <SessionProvider>
-      <AccountsPage />
-    </SessionProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
-  expect(
-    await screen.findByRole("button", { name: "Edit profile" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Skip for now" }),
-  ).not.toBeInTheDocument();
-});
-
 test("editing a path submits the updated order and refreshes the view", async () => {
-  const fetchMock = mockBackend();
+  const calls = mockBackend();
   render(
     <SessionProvider>
       <MyLearningView />
     </SessionProvider>,
   );
-  await screen.findByRole("heading", { name: "Original path" });
-  expect(
-    await within(screen.getByRole("article")).findByRole("link", {
-      name: "First material",
-    }),
-  ).toHaveAttribute("href", "/materials/one");
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /My paths/ }));
+  fireEvent.click(await screen.findByLabelText("Edit Original path"));
+  fireEvent.click(await screen.findByLabelText("Move Second material up"));
   fireEvent.change(screen.getByLabelText("Title"), {
-    target: { value: "Updated path" },
+    target: { value: "Reordered" },
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Move Second material up" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save path" }));
-  await waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/me/learning-paths/path-1",
-      expect.objectContaining({
-        method: "PATCH",
-        credentials: "same-origin",
-        body: JSON.stringify({
-          title: "Updated path",
-          description: null,
-          items: [
-            { materialId: "two", position: 0 },
-            { materialId: "one", position: 1 },
-          ],
-        }),
-      }),
-    );
-  });
+  fireEvent.click(screen.getByText("Save path"));
+  await screen.findByText("Reordered");
+  const patch = calls.mock.calls.find(([, init]) => init?.method === "PATCH");
   expect(
-    await screen.findByRole("heading", { name: "Updated path" }),
-  ).toBeInTheDocument();
+    JSON.parse(typeof patch?.[1]?.body === "string" ? patch[1].body : "{}"),
+  ).toMatchObject({
+    revision: 1,
+    collectionRevision: 0,
+    items: [
+      { materialId: "two", position: 0 },
+      { materialId: "one", position: 1 },
+    ],
+  });
 });
-
 test("deleting a path requires confirmation and refreshes the view", async () => {
   const fetchMock = mockBackend();
   Object.assign(HTMLDialogElement.prototype, {
@@ -490,8 +475,9 @@ test("deleting a path requires confirmation and refreshes the view", async () =>
       <MyLearningView />
     </SessionProvider>,
   );
+  fireEvent.click(await screen.findByRole("tab", { name: /My paths/ }));
   await screen.findByRole("heading", { name: "Original path" });
-  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete Original path" }));
   const dialog = screen.getByRole("dialog", {
     name: "Delete this learning path?",
   });
@@ -504,7 +490,7 @@ test("deleting a path requires confirmation and refreshes the view", async () =>
     "/api/v1/me/learning-paths/path-1",
     expect.objectContaining({ method: "DELETE" }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete Original path" }));
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", {
       name: "Delete path",

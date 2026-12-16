@@ -1,3 +1,4 @@
+import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
 import type { CatalogMaterial } from "@/lib/gateway/types";
 import { catalogPlainText, resourceTypeSummary } from "./presentation";
@@ -66,6 +67,7 @@ export default function MaterialCard({
         placement="card"
       />
       <div className="material-card__body">
+        <TopicIcon iconKey={material.iconKey} />
         <div className="material-card__meta">
           {meta.join(" | ") || "SDSC training material"}
         </div>

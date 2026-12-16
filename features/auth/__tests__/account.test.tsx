@@ -7,7 +7,26 @@ import {
 } from "@testing-library/react";
 import { bindLearnerRequest, RequestError } from "../api";
 import { SessionProvider, useSession } from "../SessionProvider";
+import AccountPanel from "../AccountPanel";
+
+test("only private entry offers a retry and a public guest link after a neutral denial", () => {
+  const view = render(<AccountPanel status="anonymous" reason="denied" />);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Sign-in was not completed",
+  );
+  expect(screen.getByRole("link", { name: /CILogon/ })).toHaveAttribute(
+    "href",
+    "/api/v1/auth/cilogon/login",
+  );
+  expect(screen.getByRole("link", { name: /guest/ })).toHaveAttribute(
+    "href",
+    "/materials",
+  );
+  view.rerender(<AccountPanel status="disabled" reason="denied" />);
+  expect(screen.queryByRole("link", { name: /CILogon/ })).toBeNull();
+});
 import {
+  setBookmark,
   addBookmark,
   getBookmarks,
   getPaths,
@@ -99,7 +118,12 @@ const cases = [
     url: "/me/learning-paths",
     method: undefined,
   },
-  { name: "stale write", status: 409, url: "/me/bookmarks", method: "POST" },
+  {
+    name: "stale write",
+    status: 409,
+    url: "/me/collections/material/two",
+    method: "PUT",
+  },
   { name: "stale logout", status: 409, url: "/auth/logout", method: "POST" },
   {
     name: "expired read",
@@ -115,8 +139,12 @@ test.each(cases)(
     const { fetchMock, setCookie } = mockSession();
     const { result } = renderHook(useSession, { wrapper: SessionProvider });
     await waitFor(() => {
-      expect(result.current.bookmarks).toEqual(saved);
+      expect(result.current.status).toBe("signed-in");
     });
+    await act(async () => {
+      await result.current.reloadBookmarks();
+    });
+    expect(result.current.bookmarks).toEqual(saved);
     const { privateRequest, signOut } = result.current;
     if (!privateRequest) throw new Error("Expected a session");
     setCookie(
@@ -124,7 +152,8 @@ test.each(cases)(
     );
     const operation = () => {
       if (url === "/auth/logout") return signOut();
-      if (url === "/me/bookmarks") return addBookmark(privateRequest, "two");
+      if (url === "/me/collections/material/two")
+        return setBookmark(privateRequest, "material", "two", true, 0);
       return getPaths(privateRequest);
     };
     await act(async () => {
@@ -154,8 +183,12 @@ test.each([undefined, "0"])(
     const { fetchMock } = mockSession();
     const { result } = renderHook(useSession, { wrapper: SessionProvider });
     await waitFor(() => {
-      expect(result.current.bookmarks).toEqual(saved);
+      expect(result.current.status).toBe("signed-in");
     });
+    await act(async () => {
+      await result.current.reloadBookmarks();
+    });
+    expect(result.current.bookmarks).toEqual(saved);
     const { account, privateRequest } = result.current;
     if (!privateRequest) throw new Error("Expected a session");
     const headers = new Headers();
@@ -163,7 +196,9 @@ test.each([undefined, "0"])(
     fetchMock.mockResolvedValueOnce(response({}, 409, headers) as Response);
 
     await act(async () => {
-      await expect(addBookmark(privateRequest, "one")).rejects.toMatchObject({
+      await expect(
+        setBookmark(privateRequest, "material", "one", true, 0),
+      ).rejects.toMatchObject({
         status: 409,
       });
     });
@@ -186,8 +221,12 @@ test.each([
   const { fetchMock, setCookie } = mockSession();
   const { result } = renderHook(useSession, { wrapper: SessionProvider });
   await waitFor(() => {
-    expect(result.current.bookmarks).toEqual(saved);
+    expect(result.current.status).toBe("signed-in");
   });
+  await act(async () => {
+    await result.current.reloadBookmarks();
+  });
+  expect(result.current.bookmarks).toEqual(saved);
   setCookie(next);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
@@ -212,8 +251,12 @@ test("a late success cannot repopulate cleared bookmarks", async () => {
   const { fetchMock, setCookie } = mockSession();
   const { result } = renderHook(useSession, { wrapper: SessionProvider });
   await waitFor(() => {
-    expect(result.current.bookmarks).toEqual(saved);
+    expect(result.current.status).toBe("signed-in");
   });
+  await act(async () => {
+    await result.current.reloadBookmarks();
+  });
+  expect(result.current.bookmarks).toEqual(saved);
   let finish: ((value: Response) => void) | undefined;
   fetchMock.mockImplementationOnce(
     () =>

@@ -1,374 +1,387 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { Pencil, Trash2, Star, Route, ListOrdered, Plus } from "lucide-react";
 import { useSession } from "@/features/auth/SessionProvider";
-import SignOutButton from "@/features/auth/SignOutButton";
-import { deletePath, getPaths, type Bookmark, type PersonalPath } from "./api";
+import AccountPanel from "@/features/auth/AccountPanel";
+import { catalogPlainText } from "@/features/training-library/presentation";
+import TopicIcon from "@/features/training-library/TopicIcon";
+import {
+  deletePath,
+  getPaths,
+  query,
+  type Results,
+  type PersonalPath,
+} from "./api";
 import PersonalPathEditor from "./PersonalPathEditor";
-import SaveMaterialButton from "./SaveMaterialButton";
 import LearnerProfilePanel from "./LearnerProfilePanel";
 import { useLearnerProfile } from "./LearnerProfileProvider";
 import DeletePathDialog from "./DeletePathDialog";
+import Collection from "./Collection";
 
-const bookmarkPageSize = 6;
-const collectionCount = (count: number) =>
-  count >= 10 ? "10+" : String(count);
+const tabs = [
+  { name: "Bookmarks", key: "material", Icon: Star },
+  { name: "Saved public paths", key: "publicPath", Icon: Route },
+  { name: "My paths", key: "personal", Icon: ListOrdered },
+] as const;
 
-export default function MyLearningView() {
-  const session = useSession();
+function Steps({
+  path,
+  detail,
+}: Readonly<{ path: PersonalPath; detail: boolean }>) {
   return (
-    <MyLearningContent
-      key={session.account?.id ?? session.status}
-      session={session}
-    />
+    <ol>
+      {path.items.map(({ materialId, material, position }) => (
+        <li key={position}>
+          {material ? (
+            <>
+              <TopicIcon compact iconKey={material.iconKey} />{" "}
+              <Link href={"/materials/" + encodeURIComponent(material.id)}>
+                {catalogPlainText(material.title) || "View material"}
+              </Link>
+              {detail && <p>{catalogPlainText(material.description)}</p>}
+            </>
+          ) : (
+            <span>Material {materialId} unavailable</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+// eslint-disable-next-line max-lines-per-function -- Keep the card and detail controls identical.
+function Path({
+  path,
+  edit,
+  remove,
+  detail,
+}: Readonly<{
+  path: PersonalPath;
+  edit: () => void;
+  remove: () => void;
+  detail: boolean;
+}>) {
+  const href = "/my-learning/paths/" + encodeURIComponent(path.id);
+  const count = `${String(path.items.length)} step${path.items.length === 1 ? "" : "s"}`;
+  return (
+    <article className={detail ? "pilot-detail" : "pilot-card pilot-path"}>
+      <div className="pilot-row">
+        <strong>{count}</strong>
+        <span>
+          <button
+            aria-label={"Edit " + path.title}
+            title="Edit path"
+            onClick={edit}
+          >
+            <Pencil aria-hidden size={18} />
+          </button>
+          <button
+            aria-label={"Delete " + path.title}
+            title="Delete path"
+            onClick={remove}
+          >
+            <Trash2 color="#b91c1c" aria-hidden size={18} />
+          </button>
+        </span>
+      </div>
+      {detail ? (
+        <h1>{path.title}</h1>
+      ) : (
+        <h3>
+          <Link href={href}>{path.title}</Link>
+        </h3>
+      )}
+      {path.description && <p>{path.description}</p>}
+      {path.goal && (
+        <p className="pilot-goal">
+          <b>Goal:</b> {path.goal}
+        </p>
+      )}
+      {detail ? (
+        <Steps path={path} detail />
+      ) : (
+        <>
+          <div className="pilot-row">
+            <details>
+              <summary>View {count}</summary>
+              <Steps path={path} detail={false} />
+            </details>
+            <Link href={href}>View path →</Link>
+          </div>
+        </>
+      )}
+    </article>
   );
 }
 
-// eslint-disable-next-line complexity, max-lines-per-function, sonarjs/cognitive-complexity
-function MyLearningContent({
-  session,
-}: Readonly<{ session: ReturnType<typeof useSession> }>) {
-  const { status, bookmarks, reloadBookmarks, privateRequest } = session;
-  const preferredName = useLearnerProfile().profile?.displayName;
-  const [paths, setPaths] = useState<PersonalPath[]>([]);
-  const [editing, setEditing] = useState<PersonalPath | "new" | null>(null);
-  const [deleting, setDeleting] = useState<PersonalPath | null>(null);
-  const deleteTrigger = useRef<HTMLButtonElement>(null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(status === "signed-in");
-  const [titles, setTitles] = useState<Record<string, string>>({});
-  const [keptBookmarks, setKeptBookmarks] = useState<
-    Map<string, { bookmark: Bookmark; title?: string }>
-  >(() => new Map());
-  const [bookmarkPage, setBookmarkPage] = useState(1);
-  const materialTitles = new Map(
-    Object.entries(titles).filter(([, title]) => title.trim().length > 0),
-  );
-  const pathsHeading = useRef<HTMLHeadingElement>(null);
-  const bookmarkRows = [
-    ...bookmarks,
-    ...[...keptBookmarks.values()]
-      .map(({ bookmark }) => bookmark)
-      .filter(
-        ({ materialId }) =>
-          !bookmarks.some((item) => item.materialId === materialId),
-      ),
-  ].sort(
-    (a, b) =>
-      b.createdAt.localeCompare(a.createdAt) ||
-      a.materialId.localeCompare(b.materialId),
-  );
-  const bookmarkPages = Math.max(
-    1,
-    Math.ceil(bookmarkRows.length / bookmarkPageSize),
-  );
-  const activeBookmarkPage = Math.min(bookmarkPage, bookmarkPages);
-  const bookmarkStart = (activeBookmarkPage - 1) * bookmarkPageSize;
-  function closeEditor() {
-    setEditing(null);
-    pathsHeading.current?.focus();
-  }
-  const refresh = useCallback(async () => {
-    if (!privateRequest) return;
-    setLoading(true);
-    setError(false);
-    try {
-      const [, result] = await Promise.all([
-        reloadBookmarks(true),
-        getPaths(privateRequest),
-      ]);
-      setPaths(result);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [privateRequest, reloadBookmarks]);
-  useEffect(() => {
-    if (privateRequest) void refresh();
-  }, [privateRequest, refresh]);
-  useEffect(() => {
-    const anchor = window.location.hash;
-    if (
-      privateRequest &&
-      (anchor === "#personal-paths" || anchor === "#saved-materials")
-    ) {
-      const section = document.getElementById(anchor.slice(1));
-      section?.focus({ preventScroll: true });
-      section?.scrollIntoView();
-    }
-  }, [privateRequest]);
-  useEffect(() => {
-    if (status !== "signed-in") return;
-    const controller = new AbortController();
-    void Promise.all(
-      bookmarks.map(async ({ materialId }) => {
-        try {
-          const response = await fetch(
-            `/api/v1/materials/${encodeURIComponent(materialId)}`,
-            { signal: controller.signal, credentials: "same-origin" },
-          );
-          if (!response.ok) return [materialId, ""] as const;
-          const material = (await response.json()) as { title?: string | null };
-          return [materialId, material.title ?? ""] as const;
-        } catch {
-          return [materialId, ""] as const;
-        }
-      }),
-    ).then((entries) => {
-      if (!controller.signal.aborted) setTitles(Object.fromEntries(entries));
-      return undefined;
-    });
-    return () => {
-      controller.abort();
-    };
-  }, [bookmarks, status]);
+export default function MyLearningView({
+  pathId,
+}: Readonly<{ pathId?: string }>) {
+  const { account, status, privateRequest } = useSession();
+  const { profile } = useLearnerProfile();
+  if (!account || !privateRequest)
+    return <AccountPanel status={status} reason={null} />;
+  if (!profile) return <LearnerProfilePanel key={account.id} />;
   return (
-    <div className="section-shell account-page my-learning">
-      <div className="my-learning-heading">
-        <h1>My Learning</h1>
-        {privateRequest ? (
-          <div className="learner-heading-actions">
-            <Link className="text-link" href="#personal-paths">
-              Go to my learning paths
-            </Link>
-            <SignOutButton />
+    <Visit
+      key={account.id}
+      pathId={pathId}
+      setupComplete={profile.setupComplete}
+      first={profile.displayName?.split(" ")[0]}
+    />
+  );
+}
+function Visit({
+  pathId,
+  setupComplete,
+  first,
+}: Readonly<{
+  pathId?: string;
+  setupComplete: boolean;
+  first?: string;
+}>) {
+  // Saving the required contact fields unlocks access, but does not end this first visit.
+  const [setup] = useState(!setupComplete);
+  return setup ? (
+    <LearnerProfilePanel />
+  ) : (
+    <Workspace pathId={pathId} first={first} />
+  );
+}
+
+// eslint-disable-next-line complexity, max-lines-per-function -- Shared tab, editor and confirmation lifecycle with a single reload path.
+function Workspace({
+  pathId,
+  first,
+}: Readonly<{ pathId?: string; first?: string }>) {
+  const { privateRequest: request, bookmarks, reloadBookmarks } = useSession();
+  const [tab, open] = useState<number>(pathId ? 2 : 0);
+  const [paths, setPaths] = useState<PersonalPath[]>();
+  const [page, setPage] = useState<Results>();
+  const [editing, edit] = useState<PersonalPath | "new">();
+  const [deleting, remove] = useState<PersonalPath>();
+  const [failed, fail] = useState(false);
+  const [picker, setPicker] = useState<Results["items"]>([]);
+  const refresh = useCallback(async () => {
+    if (!request) return;
+    try {
+      const list = await getPaths(request);
+      const result = await query(request, "material", "saved", 1);
+      setPaths(list);
+      setPage(result);
+      fail(false);
+    } catch {
+      fail(true);
+    }
+  }, [request]);
+  useEffect(() => {
+    if (location.hash === "#personal-paths") open(2);
+    void refresh();
+  }, [refresh]);
+  const updated = useCallback(
+    (result: Results) => {
+      setPage(result);
+      void reloadBookmarks().catch(() => undefined);
+    },
+    [reloadBookmarks],
+  );
+  if (!request) return null;
+  async function start(path: PersonalPath | "new") {
+    if (!request) return;
+    try {
+      const saved = await query(request, "material", "saved", 1);
+      const items = [...saved.items];
+      for (let i = 2; i <= Math.ceil(saved.total / 6); i++) {
+        const next = await query(request, "material", "saved", i, {
+          snapshot: saved.snapshot,
+          revision: saved.revision,
+        });
+        items.push(...next.items);
+      }
+      setPicker(items.filter((i) => i.available));
+      setPage(saved);
+      edit(path);
+      fail(false);
+    } catch {
+      fail(true);
+    }
+  }
+  const current = tabs.at(tab) ?? tabs[0];
+  const list = pathId ? paths?.filter((p) => p.id === pathId) : paths;
+  return (
+    <>
+      {!pathId && (
+        <section className="pilot-welcome">
+          <div className="section-shell">
+            <h1>My Learning</h1>
+            <p>Welcome{first ? ", " + first : ""}!</p>
           </div>
-        ) : null}
-      </div>
-      {status === "checking" ? (
-        <p role="status">Checking your account...</p>
-      ) : null}
-      {status === "disabled" ? <p>Accounts are not available.</p> : null}
-      {status === "unavailable" ? (
-        <p role="alert">
-          Account status is unavailable. Please try again later.
-        </p>
-      ) : null}
-      {status === "anonymous" || status === "expired" ? (
-        <p>
-          {status === "expired" ? "Your session expired. " : ""}
-          <Link href="/account">Sign in to view My Learning</Link>.
-        </p>
-      ) : null}
-      {privateRequest ? (
-        <>
-          <LearnerProfilePanel setupOnly />
-          {loading ? <p role="status">Loading your learning...</p> : null}
-          {error ? (
-            <div className="learner-actions">
-              <p role="alert">My Learning could not be loaded or updated.</p>
-              <button
-                className="button button--secondary"
-                type="button"
-                onClick={() => {
-                  void refresh();
-                }}
-              >
-                Try again
-              </button>
+        </section>
+      )}
+      <div className="section-shell pilot-workspace">
+        {pathId ? (
+          <Link href="/my-learning#personal-paths">← My paths</Link>
+        ) : (
+          <div className="pilot-row">
+            <div role="tablist" aria-label="My Learning">
+              {tabs.map(({ key, name, Icon }, i) => {
+                const count =
+                  Object.entries(page?.counts ?? {}).find(
+                    ([k]) => k === key,
+                  )?.[1] ?? 0;
+                return (
+                  <button
+                    key={key}
+                    id={"tab-" + key}
+                    role="tab"
+                    aria-selected={i === tab}
+                    aria-controls="collection"
+                    tabIndex={i === tab ? 0 : -1}
+                    onKeyDown={(event) => {
+                      const next = new Map(
+                        Object.entries({
+                          ArrowLeft: (i + 2) % 3,
+                          ArrowRight: (i + 1) % 3,
+                          Home: 0,
+                          End: 2,
+                        }),
+                      ).get(event.key);
+                      if (next !== undefined) {
+                        event.preventDefault();
+                        open(next);
+                        document
+                          .getElementById(
+                            "tab-" + (tabs.at(next) ?? tabs[0]).key,
+                          )
+                          ?.focus();
+                      }
+                    }}
+                    onClick={() => {
+                      open(i);
+                    }}
+                  >
+                    <Icon size={19} aria-hidden />
+                    {name} <span>{count >= 10 ? "10+" : count}</span>
+                  </button>
+                );
+              })}
             </div>
-          ) : null}
-          <div className="learner-workspace">
-            <section
-              id="saved-materials"
-              className="learner-saved"
-              aria-labelledby="saved-heading"
-              tabIndex={-1}
+            <button
+              className="button button--gold"
+              onClick={() => void start("new")}
             >
-              <h2 id="saved-heading">Saved materials</h2>
-              <p>{collectionCount(bookmarks.length)} saved</p>
-              {!loading && !error && bookmarkRows.length === 0 ? (
-                <div className="learner-empty">
-                  <p>No saved materials yet.</p>
-                  <Link className="text-link" href="/materials">
-                    Browse the Training Library
-                  </Link>
-                </div>
-              ) : null}
-              {bookmarkRows.length ? (
-                <>
-                  <ul className="learner-saved-list">
-                    {bookmarkRows
-                      .slice(bookmarkStart, bookmarkStart + bookmarkPageSize)
-                      .map((item) => (
-                        <li key={item.materialId}>
-                          <Link
-                            href={`/materials/${encodeURIComponent(item.materialId)}`}
-                          >
-                            {materialTitles.get(item.materialId) ??
-                              keptBookmarks.get(item.materialId)?.title ??
-                              `Material ${item.materialId}`}
-                          </Link>{" "}
-                          <SaveMaterialButton
-                            materialId={item.materialId}
-                            onRemoved={() => {
-                              setKeptBookmarks((current) =>
-                                new Map(current).set(item.materialId, {
-                                  bookmark: item,
-                                  title: materialTitles.get(item.materialId),
-                                }),
-                              );
-                            }}
-                          />
-                        </li>
-                      ))}
-                  </ul>
-                  {bookmarkPages > 1 ? (
-                    <nav
-                      className="learner-actions"
-                      aria-label="Bookmark pages"
-                    >
-                      <button
-                        className="button button--secondary"
-                        type="button"
-                        disabled={activeBookmarkPage === 1}
-                        onClick={() => {
-                          setBookmarkPage(activeBookmarkPage - 1);
-                        }}
-                      >
-                        Previous
-                      </button>
-                      <span role="status">
-                        Page {activeBookmarkPage} of {bookmarkPages}
-                      </span>
-                      <button
-                        className="button button--secondary"
-                        type="button"
-                        disabled={activeBookmarkPage === bookmarkPages}
-                        onClick={() => {
-                          setBookmarkPage(activeBookmarkPage + 1);
-                        }}
-                      >
-                        Next
-                      </button>
-                    </nav>
-                  ) : null}
-                  <Link className="text-link" href="/materials">
-                    Find more materials to save
-                  </Link>
-                </>
-              ) : null}
-            </section>
-            <section
-              id="personal-paths"
-              className="learner-paths"
-              aria-labelledby="paths-heading"
-              tabIndex={-1}
-            >
-              <div className="learner-section-heading">
-                <h2 id="paths-heading" ref={pathsHeading} tabIndex={-1}>
-                  Personal learning paths
-                </h2>
-                {!editing ? (
-                  <button
-                    className="button button--gold"
-                    type="button"
-                    onClick={() => {
-                      setEditing("new");
-                    }}
-                  >
-                    Create a path
-                  </button>
-                ) : null}
-              </div>
-              <p>{collectionCount(paths.length)} {paths.length === 1 ? "path" : "paths"}</p>
-              <Link className="text-link" href="/learning-paths">
-                Browse public learning paths
-              </Link>
-              {preferredName && paths.length > 0 ? (
-                <p className="personal-paths-greeting">
-                  {preferredName}, here are your saved learning paths.
-                </p>
-              ) : null}
-              {!loading && !error && !editing && paths.length === 0 ? (
-                <div className="learner-empty">
-                  <p>No learning paths yet.</p>
-                  <p>
-                    Bring materials together around something you want to learn.
-                  </p>
-                </div>
-              ) : null}
-              {editing ? (
-                <PersonalPathEditor
-                  key={editing === "new" ? "new" : editing.id}
-                  path={editing === "new" ? undefined : editing}
-                  bookmarks={bookmarks}
-                  privateRequest={privateRequest}
-                  titles={titles}
-                  onCancel={closeEditor}
-                  onSaved={async () => {
-                    closeEditor();
-                    await refresh();
-                  }}
-                />
-              ) : null}
-              {paths.map((path) => (
-                <article className="account-path" key={path.id}>
-                  <h3>{path.title}</h3>
-                  {path.description ? <p>{path.description}</p> : null}
-                  <ol>
-                    {[...path.items]
-                      .sort((a, b) => a.position - b.position)
-                      .map((item) => {
-                        const id = item.materialId ?? item.material?.id ?? "";
-                        return (
-                          <li key={id}>
-                            <Link href={`/materials/${encodeURIComponent(id)}`}>
-                              {item.material?.title ??
-                                materialTitles.get(id) ??
-                                `Material ${id}`}
-                            </Link>
-                          </li>
-                        );
-                      })}
-                  </ol>
-                  <button
-                    className="button button--secondary"
-                    type="button"
-                    onClick={() => {
-                      setEditing(path);
-                    }}
-                  >
-                    Edit
-                  </button>{" "}
-                  <button
-                    className="button button--secondary"
-                    type="button"
-                    onClick={(event) => {
-                      deleteTrigger.current = event.currentTarget;
-                      setDeleting(path);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </article>
-              ))}
-              {deleting ? (
-                <DeletePathDialog
-                  title={deleting.title}
-                  onCancel={() => {
-                    setDeleting(null);
-                    window.requestAnimationFrame(() =>
-                      deleteTrigger.current?.focus(),
-                    );
-                  }}
-                  onDelete={async () => {
-                    await deletePath(privateRequest, deleting.id);
-                    if (editing !== "new" && editing?.id === deleting.id)
-                      setEditing(null);
-                    setDeleting(null);
-                    window.requestAnimationFrame(() =>
-                      pathsHeading.current?.focus(),
-                    );
-                    await refresh();
-                  }}
-                />
-              ) : null}
-            </section>
+              <Plus size={18} aria-hidden /> Create a path
+            </button>
           </div>
-        </>
-      ) : null}
-    </div>
+        )}
+        {failed && (
+          <p role="alert">
+            We couldn’t load My Learning.{" "}
+            <button onClick={() => void refresh()}>Retry</button>
+          </p>
+        )}
+        <div
+          id="collection"
+          role={pathId ? undefined : "tabpanel"}
+          aria-labelledby={pathId ? undefined : "tab-" + current.key}
+        >
+          {current.key !== "personal" ? (
+            <Collection
+              kind={current.key}
+              key={current.key}
+              request={request}
+              updated={updated}
+            />
+          ) : (
+            <>
+              {!pathId && (
+                <>
+                  <h2>Personal learning paths</h2>
+                  <p>
+                    A personal learning path is a sequence of training materials
+                    you choose for a goal. Want to run your first job on
+                    Expanse? Start with Linux basics, add a Slurm tutorial, then
+                    try a hands-on exercise. You set the pace and can change the
+                    order as you go.
+                  </p>
+                </>
+              )}
+              {list?.length === 0 && (
+                <p>
+                  {pathId
+                    ? "This path is unavailable."
+                    : "You haven’t created a path yet."}
+                </p>
+              )}
+              <div className={pathId ? "" : "pilot-grid pilot-paths"}>
+                {list?.map((path) => (
+                  <Path
+                    key={path.id}
+                    path={path}
+                    detail={!!pathId}
+                    edit={() => void start(path)}
+                    remove={() => {
+                      remove(path);
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {editing && (
+          <dialog
+            className="pilot-builder"
+            ref={(node) => {
+              if (node && !node.open) node.showModal();
+            }}
+            onCancel={() => {
+              edit(undefined);
+            }}
+          >
+            <PersonalPathEditor
+              privateRequest={request}
+              path={editing === "new" ? undefined : editing}
+              collectionRevision={page?.revision}
+              bookmarks={picker.map(
+                (row) =>
+                  bookmarks.find((b) => b.materialId === row.id) ?? {
+                    id: row.id,
+                    materialId: row.id,
+                    createdAt: "",
+                  },
+              )}
+              titles={Object.fromEntries(
+                picker.map((i) => [i.id, i.title ?? "Material"]),
+              )}
+              icons={Object.fromEntries(picker.map((i) => [i.id, i.iconKey]))}
+              onSaved={async () => {
+                edit(undefined);
+                open(2);
+                await refresh();
+                await reloadBookmarks().catch(() => undefined);
+              }}
+              onCancel={() => {
+                edit(undefined);
+              }}
+            />
+          </dialog>
+        )}
+        {deleting && (
+          <DeletePathDialog
+            title={deleting.title}
+            onCancel={() => {
+              remove(undefined);
+            }}
+            onDelete={async () => {
+              await deletePath(request, deleting.id, deleting.revision);
+              remove(undefined);
+              if (pathId) window.location.assign("/my-learning#personal-paths");
+              else await refresh();
+            }}
+          />
+        )}
+      </div>
+    </>
   );
 }
