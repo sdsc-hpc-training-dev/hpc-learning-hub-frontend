@@ -1,5 +1,5 @@
 // Run after npm run build. No external traffic or persistent browser profile.
-/* global document, innerWidth */
+/* global document, innerWidth, getComputedStyle */
 import console from "node:console";
 import process from "node:process";
 import { chromium } from "playwright";
@@ -15,6 +15,97 @@ function parseRequest(data) {
   assert.ok(data && typeof data === "object");
   return data;
 }
+/** @typedef {import('playwright').Page} Page */
+/** @param {Page} page @param {number} step @param {number} expected @param {boolean} reduce */
+async function checkTransition(page, step, expected, reduce) {
+  const note = page.locator(".pilot-ack[data-step='" + String(step) + "']");
+  await note.waitFor();
+  const started = Date.now();
+  const heading = await note.locator("h2").innerText();
+  assert.ok(heading.includes("Taylor") && !heading.includes("Kim"));
+  const effect = await note
+    .locator("svg")
+    .evaluate((svg) => getComputedStyle(svg).animationName);
+  const effects = [
+    "pilot-breathe",
+    "pilot-spark",
+    "pilot-slide",
+    "pilot-aim",
+    "pilot-compute",
+    "pilot-book",
+  ];
+  assert.equal(effect, reduce ? "none" : effects.at(step));
+  if (reduce)
+    assert.equal(
+      await note.evaluate((el) => el.getAnimations({ subtree: true }).length),
+      0,
+    );
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
+  await page.waitForFunction(
+    () => !document.querySelector(".pilot-ack"),
+    null,
+    { polling: 20 },
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(
+    elapsed >= expected - 220 && elapsed <= expected + 800,
+    "Step " + String(step) + " elapsed: " + String(elapsed),
+  );
+  if (step < 5)
+    await page.waitForFunction(() =>
+      document.activeElement?.matches(".pilot-profile h2"),
+    );
+  return elapsed;
+}
+/** @param {Page} page @param {string} origin @param {string} mode */
+async function onboarding(page, origin, mode) {
+  const reduce = mode === "mixed";
+  await page.emulateMedia({
+    reducedMotion: reduce ? "reduce" : "no-preference",
+  });
+  await page.goto(origin + "/account");
+  const name = page.getByLabel(/Preferred name/);
+  const submit = page.locator(".pilot-profile [type=submit]");
+  await name.fill("Jo");
+  assert.ok(await submit.isDisabled());
+  await name.fill("Taylor Kim");
+  await submit.press("Enter");
+  const times = [await checkTransition(page, 0, 3825, reduce)];
+  for (let step = 1; step <= 5; step++) {
+    if (step === 2 && reduce) {
+      await page
+        .getByRole("button", { name: "Back", exact: true })
+        .press("Enter");
+      const selected = page.locator(".pilot-options input").first();
+      assert.ok(await selected.isChecked());
+      await submit.press("Enter");
+      times.push(await checkTransition(page, 1, 2775, reduce));
+    }
+    const skip = mode === "skip" || (reduce && step % 2 === 0);
+    if (skip)
+      await page.getByRole("button", { name: "Skip for now" }).press("Enter");
+    else {
+      await page.keyboard.press("Tab");
+      assert.ok(
+        await page.evaluate(() =>
+          document.activeElement?.matches(".pilot-options input"),
+        ),
+      );
+      await page.keyboard.press("Space");
+      await submit.press("Enter");
+    }
+    times.push(await checkTransition(page, step, skip ? 2100 : 2775, reduce));
+  }
+  await page.waitForURL(origin + "/my-learning");
+  await page.getByRole("tab", { name: /Bookmarks/ }).waitFor();
+  console.log(mode, await page.evaluate(() => innerWidth), times);
+}
+
 const app = next({ dev: false, hostname: "127.0.0.1" });
 await app.prepare();
 const handler = app.getRequestHandler();
@@ -45,6 +136,9 @@ try {
       preferences: { topics: ["python", "linux"], resources: ["expanse"] },
       revision: 1,
     };
+    let onboardingMode = false;
+    let complete = false;
+    let writes = 0;
     let saved = false;
     const item = {
       id: "test",
@@ -64,6 +158,23 @@ try {
       const endpoint = url.pathname.slice(7);
       return reply(route, endpoint);
     });
+    /** @param {import('playwright').Route} route */
+    function profileReply(route) {
+      if (!onboardingMode) return route.fulfill({ json: base });
+      if (route.request().method() === "PATCH") {
+        complete = true;
+        writes++;
+      }
+      return route.fulfill({
+        json: {
+          ...base,
+          displayName: complete ? "Taylor Kim" : null,
+          setupComplete: complete,
+          preferences: {},
+          revision: writes,
+        },
+      });
+    }
     /** @param {import('playwright').Route} route @param {string} endpoint */
     async function reply(route, endpoint) {
       const req = route.request();
@@ -82,7 +193,7 @@ try {
             sessionContext: "5d27b38e-2e93-42ba-9521-c1e4ff2c1dad",
           },
         });
-      if (endpoint === "/me/profile") return route.fulfill({ json: base });
+      if (endpoint === "/me/profile") return profileReply(route);
       if (endpoint === "/me/learning-paths")
         return route.fulfill({
           json: [
@@ -184,7 +295,24 @@ try {
     await page.getByText("Sign in with CILogon").waitFor();
     assert.equal(await page.getByLabel("Remove Python").count(), 0);
     await second.close();
+    async function reviewQuestions() {
+      signed = true;
+      onboardingMode = true;
+      await page.setViewportSize({ width, height: 620 });
+      for (const [mode, count] of Object.entries({
+        answers: 6,
+        skip: 1,
+        mixed: 5,
+      })) {
+        complete = false;
+        writes = 0;
+        await onboarding(page, origin, mode);
+        assert.equal(writes, count);
+      }
+      assert.deepEqual(errors, []);
+    }
     assert.deepEqual(errors, []);
+    if (process.argv.includes("--onboarding")) await reviewQuestions();
     await context.close();
     console.log("Pilot browser smoke passed at", width);
   }

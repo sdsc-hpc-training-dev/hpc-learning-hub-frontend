@@ -250,8 +250,8 @@ html[data-session-pending] body * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pilot-ack svg,
-  .pilot-ack span {
+  .pilot-ack[data-step] svg,
+  .pilot-ack[data-step] span {
     animation: none;
   }
 }
