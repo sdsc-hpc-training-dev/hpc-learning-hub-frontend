@@ -137,7 +137,7 @@ export async function loadPaths(request: LearnerRequest, pathId?: string) {
   if (pathId === undefined) return getPaths(request);
   try {
     const detail = await request<PersonalPath>(
-      "/me/learning-paths/" + encodeURIComponent(pathId),
+      `/me/learning-paths/${encodeURIComponent(pathId)}`,
       { headers: activityHeader },
     );
     return detail.id === pathId ? [detail] : [];
