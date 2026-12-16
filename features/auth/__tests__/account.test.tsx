@@ -401,3 +401,64 @@ test("learner reads mark only explicit activity; mutations stay same-origin", as
     expect(new Headers(init?.headers).get(sessionHeader)).toBe(contextA);
   }
 });
+
+test("restored private content stays masked until the newest passive check succeeds", async () => {
+  const { fetchMock } = mockSession();
+  const { result } = renderHook(useSession, { wrapper: SessionProvider });
+  await waitFor(() => {
+    expect(result.current.status).toBe("signed-in");
+  });
+  let finish!: (response: Response) => void;
+  fetchMock.mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const root = document.documentElement;
+  const restore = () =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    );
+  window.dispatchEvent(
+    new PageTransitionEvent("pagehide", { persisted: true }),
+  );
+  expect(root).toHaveAttribute("data-session-pending");
+  restore();
+  expect(root).toHaveAttribute("data-session-pending");
+  window.dispatchEvent(
+    new PageTransitionEvent("pagehide", { persisted: true }),
+  );
+  await act(async () => {
+    finish(response(account) as Response);
+    await Promise.resolve();
+  });
+  expect(root).toHaveAttribute("data-session-pending");
+  await act(async () => {
+    restore();
+    await Promise.resolve();
+  });
+  expect(root).not.toHaveAttribute("data-session-pending");
+  expect(result.current.status).toBe("signed-in");
+  const [, init] = fetchMock.mock.calls.at(-1) ?? [];
+  expect(new Headers(init?.headers).has("X-Learning-Hub-Activity")).toBe(false);
+});
+test("a restored tab discards its signed-in view on a failed passive check", async () => {
+  const { setCookie } = mockSession();
+  render(
+    <SessionProvider>
+      <Probe />
+    </SessionProvider>,
+  );
+  await screen.findByText("signed-in learner");
+  window.dispatchEvent(
+    new PageTransitionEvent("pagehide", { persisted: true }),
+  );
+  setCookie(null);
+  window.dispatchEvent(
+    new PageTransitionEvent("pageshow", { persisted: true }),
+  );
+  await screen.findByText("expired");
+  expect(document.documentElement).not.toHaveAttribute("data-session-pending");
+  expect(screen.queryByText(/learner/)).toBeNull();
+});

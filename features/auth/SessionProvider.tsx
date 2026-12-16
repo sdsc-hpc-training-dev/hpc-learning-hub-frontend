@@ -57,39 +57,85 @@ type Binding =
       signOut: () => Promise<void>;
     };
 
+function maskPrivateContent(pending: boolean) {
+  document.documentElement.toggleAttribute("data-session-pending", pending);
+}
+
 function watchSession(
   current: Awaited<ReturnType<typeof getCurrentSession>>,
   signal: AbortSignal,
   clear: (status: UnboundStatus) => void,
 ) {
-  let checking = false;
+  // Page lifecycle events can freeze the DOM before a React update is painted.
+  let generation = 0;
+  function suspend() {
+    generation++;
+    maskPrivateContent(true);
+  }
+  const stale = (pending: number) => signal.aborted || generation !== pending;
   async function recheck() {
-    if (checking || signal.aborted) return;
-    checking = true;
+    if (signal.aborted || document.hidden) return;
+    const pending = ++generation;
+    const timer = window.setTimeout(() => {
+      if (!stale(pending)) clear("unavailable");
+    }, 8000);
     try {
       const next = await getCurrentSession(signal);
+      if (stale(pending)) return;
       if (
         next.sessionContext !== current.sessionContext ||
         next.account.id !== current.account.id
       ) {
         clear("expired");
-      }
+      } else maskPrivateContent(false);
     } catch (error) {
+      if (stale(pending)) return;
       clear(
         error instanceof RequestError && error.status === 401
           ? "expired"
           : "unavailable",
       );
     } finally {
-      checking = false;
+      window.clearTimeout(timer);
     }
   }
-  const verify = () => {
+  watchPage(signal, suspend, () => {
     void recheck();
-  };
+  });
+}
+
+function watchPage(
+  signal: AbortSignal,
+  suspend: () => void,
+  recheck: () => void,
+) {
+  let frozen = false;
+  function verify() {
+    if (!frozen) recheck();
+  }
+  if (document.hidden) suspend();
+  window.addEventListener(
+    "pagehide",
+    () => {
+      frozen = true;
+      suspend();
+    },
+    { signal },
+  );
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) suspend();
+      else verify();
+    },
+    { signal },
+  );
   if (typeof BroadcastChannel === "function") {
     const changes = new BroadcastChannel("hub-session");
-    changes.onmessage = verify;
+    changes.onmessage = () => {
+      suspend();
+      verify();
+    };
     signal.addEventListener(
       "abort",
       () => {
@@ -102,7 +148,11 @@ function watchSession(
   window.addEventListener(
     "pageshow",
     (event) => {
-      if (event.persisted) verify();
+      if (event.persisted || frozen) {
+        frozen = false;
+        suspend();
+        verify();
+      }
     },
     { signal },
   );
@@ -128,6 +178,12 @@ async function accountConfig(signal: AbortSignal) {
     return null;
   }
   return null;
+}
+function announceSignOut() {
+  if (typeof BroadcastChannel !== "function") return;
+  const changes = new BroadcastChannel("hub-session");
+  changes.postMessage("recheck");
+  changes.close();
 }
 function useBinding(clearBookmarks: () => void) {
   const [binding, setBinding] = useState<Binding>({ status: "checking" });
@@ -160,11 +216,7 @@ function useBinding(clearBookmarks: () => void) {
         const signOut = async () => {
           await privateRequest("/auth/logout", { method: "POST" });
           clear("anonymous");
-          if (typeof BroadcastChannel === "function") {
-            const changes = new BroadcastChannel("hub-session");
-            changes.postMessage("recheck");
-            changes.close();
-          }
+          announceSignOut();
         };
         watchSession(current, signal, clear);
         setBinding({
@@ -184,8 +236,13 @@ function useBinding(clearBookmarks: () => void) {
     void init();
     return () => {
       controller.abort();
+      maskPrivateContent(false);
     };
   }, [clearBookmarks]);
+  // Reveal the guest view only after React has removed the previous learner's DOM.
+  useEffect(() => {
+    if (binding.status !== "signed-in") maskPrivateContent(false);
+  }, [binding.status]);
   return binding;
 }
 

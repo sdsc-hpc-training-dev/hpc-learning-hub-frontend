@@ -1,3 +1,9 @@
+/* Include open dialogs and other top-layer content while restoring a session. */
+html[data-session-pending] body,
+html[data-session-pending] body * {
+  visibility: hidden !important;
+}
+
 .pilot-profile,
 .pilot-workspace {
   padding-block: 2rem 4rem;

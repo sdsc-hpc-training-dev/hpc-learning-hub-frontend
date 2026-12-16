@@ -1,6 +1,7 @@
 // Run after npm run build. No external traffic or persistent browser profile.
 /* global document, innerWidth */
 import console from "node:console";
+import process from "node:process";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -26,7 +27,10 @@ const origin = "http://127.0.0.1:" + String(server.address().port);
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const width of [390, 1440]) {
-    const page = await browser.newPage({ viewport: { width, height: 884 } });
+    const context = await browser.newContext({
+      viewport: { width, height: 884 },
+    });
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(7000);
@@ -49,7 +53,7 @@ try {
       iconKey: "python",
       available: true,
     };
-    await page.route("**/*", async (route) => {
+    await page.context().route("**/*", async (route) => {
       const req = route.request();
       const url = new URL(req.url());
       if (url.origin !== origin) return route.abort();
@@ -63,6 +67,11 @@ try {
     /** @param {import('playwright').Route} route @param {string} endpoint */
     async function reply(route, endpoint) {
       const req = route.request();
+      if (endpoint === "/auth/logout") {
+        assert.equal(req.method(), "POST");
+        signed = false;
+        return route.fulfill({ status: 204 });
+      }
       if (endpoint === "/me")
         return route.fulfill({
           json: {
@@ -154,10 +163,34 @@ try {
     await page.getByText("Create a path").click();
     await page.getByRole("dialog").waitFor();
     await check("builder");
+    const second = await page.context().newPage();
+    second.setDefaultTimeout(7000);
+    second.on("pageerror", (error) => errors.push(error.message));
+    await second.goto(origin + "/account");
+    await second.getByLabel("Remove Python").waitFor();
+    const menu = second.getByRole("button", { name: "Menu", exact: true });
+    if (await menu.isVisible()) await menu.click();
+    const logout = second.getByRole("button", {
+      name: "Sign out",
+      exact: true,
+    });
+    await logout.focus();
+    await logout.press("Enter");
+    await second.getByText("Sign in with CILogon").waitFor();
+    await page.bringToFront();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.locator("[data-session-pending]").waitFor({ state: "detached" });
+    await page.goBack();
+    await page.getByText("Sign in with CILogon").waitFor();
+    assert.equal(await page.getByLabel("Remove Python").count(), 0);
+    await second.close();
     assert.deepEqual(errors, []);
-    await page.close();
+    await context.close();
     console.log("Pilot browser smoke passed at", width);
   }
+} catch (error) {
+  process.exitCode = 1;
+  throw error;
 } finally {
   await browser.close();
   server.closeAllConnections();
