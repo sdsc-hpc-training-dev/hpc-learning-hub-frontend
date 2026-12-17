@@ -1,11 +1,12 @@
 /* global window, PageTransitionEvent */
+import { checkpoint } from "./pilot-bridge.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import console from "node:console";
 
 /** @typedef {import("playwright").Page} Page */
 /** @typedef {import("playwright").Browser} Browser */
-/** @typedef {{displayName:string|null, email:string|null, revision:number, preferences:Record<string,string[]>}} Snapshot */
+/** @typedef {{displayName:string|null, email:string|null, revision:number, preferences:Record<string,string[]>, persisted?:object}} Snapshot */
 
 /** @param {Page} page */
 async function logout(page) {
@@ -35,7 +36,7 @@ function restoredProfile(state) {
 }
 /** @param {Snapshot} state */
 function scenario(state) {
-  const profile = restoredProfile(state);
+  const profile = state.persisted ?? restoredProfile(state);
   const session = {
     now: 0,
     limit: Infinity,
@@ -225,15 +226,37 @@ async function boundary(browser, origin, width, state, hours) {
   }
 }
 
-/** @param {Browser} browser @param {string} origin @param {number} width @param {Snapshot[]} checkpoints */
-export async function returns(browser, origin, width, checkpoints) {
+/** @param {Browser} browser @param {string} origin @param {number} width @param {Snapshot[]} checkpoints @param {boolean} [connected] */
+export async function returns(
+  browser,
+  origin,
+  width,
+  checkpoints,
+  connected = false,
+) {
   assert.equal(checkpoints.length, 7);
   for (const [index, state] of checkpoints.entries()) {
     assert.equal(state.revision, index);
     assert.equal(Object.keys(state.preferences).length, Math.max(0, index - 1));
     const restarted = await chromium.launch({ channel: "chrome" });
     try {
-      await resume(restarted, origin, width, state);
+      if (connected) {
+        const persisted = await checkpoint(width, index, state.preferences);
+        assert.ok(
+          "displayName" in persisted &&
+            "email" in persisted &&
+            "setupComplete" in persisted,
+        );
+        assert.equal(persisted.displayName, state.displayName);
+        assert.equal(persisted.setupComplete, index > 0);
+        assert.equal(persisted.email, state.email);
+        assert.ok("preferences" in persisted);
+        assert.deepEqual(
+          persisted.preferences,
+          index < 2 ? { topics: [] } : state.preferences,
+        );
+        await resume(restarted, origin, width, { ...state, persisted });
+      } else await resume(restarted, origin, width, state);
     } finally {
       await restarted.close();
     }

@@ -385,7 +385,13 @@ try {
       signed = true;
       onboardingMode = true;
       await onboarding(page, origin, "answers");
-      await returns(browser, origin, width, checkpoints);
+      await returns(
+        browser,
+        origin,
+        width,
+        checkpoints,
+        process.argv.includes("--connected"),
+      );
       assert.deepEqual(errors, []);
     } else if (process.argv.includes("--onboarding")) await reviewQuestions();
     await context.close();
