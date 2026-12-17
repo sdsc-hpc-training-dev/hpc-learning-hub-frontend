@@ -2,6 +2,7 @@
 /* global document, innerWidth, getComputedStyle */
 import console from "node:console";
 import process from "node:process";
+import { returns } from "./pilot-returns.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -139,6 +140,14 @@ try {
       preferences: { topics: ["python", "linux"], resources: ["expanse"] },
       revision: 1,
     };
+    const checkpoints = [
+      {
+        revision: 0,
+        displayName: /** @type {string|null} */ (null),
+        email: /** @type {string|null} */ (base.email),
+        preferences: {},
+      },
+    ];
     let onboardingMode = false;
     let complete = false;
     let writes = 0;
@@ -164,11 +173,33 @@ try {
       return reply(route, endpoint);
     });
     /** @param {import('playwright').Route} route */
+    function captureCheckpoint(route) {
+      let email = base.email;
+      if (writes === 5) email = "new@example.test";
+      if (writes === 6) email = null;
+      const data = parseRequest(route.request().postDataJSON());
+      assert.ok("revision" in data && data.revision === writes - 1);
+      const previous = checkpoints.at(-1);
+      assert.ok(previous);
+      const answers =
+        "preferences" in data ? parseRequest(data.preferences) : {};
+      const name =
+        "displayName" in data ? data.displayName : previous.displayName;
+      assert.equal(name, "Taylor Kim");
+      checkpoints.push({
+        revision: writes,
+        displayName: name,
+        email,
+        preferences: { ...previous.preferences, ...answers },
+      });
+    }
+    /** @param {import('playwright').Route} route */
     function profileReply(route) {
       if (!onboardingMode) return route.fulfill({ json: base });
       if (route.request().method() === "PATCH") {
         complete = true;
         writes++;
+        if (process.argv.includes("--returns")) captureCheckpoint(route);
       }
       return route.fulfill({
         json: {
@@ -326,7 +357,13 @@ try {
       assert.deepEqual(errors, []);
     }
     assert.deepEqual(errors, []);
-    if (process.argv.includes("--onboarding")) await reviewQuestions();
+    if (process.argv.includes("--returns")) {
+      signed = true;
+      onboardingMode = true;
+      await onboarding(page, origin, "answers");
+      await returns(browser, origin, width, checkpoints);
+      assert.deepEqual(errors, []);
+    } else if (process.argv.includes("--onboarding")) await reviewQuestions();
     await context.close();
     console.log("Pilot browser smoke passed at", width);
   }
