@@ -29,8 +29,8 @@ export interface PathInput {
   collectionRevision?: number;
   revision?: number;
   goal?: string | null;
-  title: string;
-  description: string | null;
+  title?: string;
+  description?: string | null;
   items?: { materialId: string; position: number; source?: string }[];
 }
 export interface LearnerProfile {

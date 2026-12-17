@@ -160,8 +160,44 @@ test("metadata-only edit preserves unavailable items", async () => {
       privateRequest,
       {
         title: "New",
-        description: null,
+        operationId: expect.any(String) as unknown,
+      },
+      "p",
+    );
+  });
+});
+test("clears a goal without trimming or resubmitting longer legacy fields", async () => {
+  const save = jest.mocked(savePath);
+  save.mockClear().mockResolvedValue(undefined);
+  const old = {
+    id: "p",
+    revision: 9,
+    title: "X".repeat(101),
+    description: "Y".repeat(501),
+    goal: "Run a job",
+    items: [{ position: 0, materialId: "missing" }],
+  };
+  render(
+    <PersonalPathEditor
+      privateRequest={privateRequest}
+      path={old}
+      bookmarks={[]}
+      onSaved={jest.fn().mockResolvedValue(undefined)}
+      onCancel={jest.fn()}
+    />,
+  );
+  expect(screen.getByLabelText("Title")).toHaveValue(old.title);
+  expect(screen.getByLabelText("Description")).toHaveValue(old.description);
+  fireEvent.change(screen.getByLabelText(/your goal/), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save path" }));
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledWith(
+      privateRequest,
+      {
         goal: null,
+        revision: 9,
         operationId: expect.any(String) as unknown,
       },
       "p",

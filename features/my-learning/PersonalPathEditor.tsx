@@ -10,6 +10,25 @@ import {
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import PathMaterialPicker from "./PathMaterialPicker";
 
+// PATCH must not revalidate or normalize untouched legacy fields.
+function pathText(
+  path: PersonalPath | undefined,
+  title: string,
+  description: string,
+  goal: string,
+) {
+  const fields: PathInput = {
+    title: title.trim(),
+    description: description.trim() || null,
+    goal: goal.trim() || null,
+  };
+  if (path) {
+    if (title === path.title) delete fields.title;
+    if (description === (path.description ?? "")) delete fields.description;
+    if (goal === (path.goal ?? "")) delete fields.goal;
+  }
+  return fields;
+}
 const titleLimit = 100;
 const descriptionLimit = 500;
 const saveErrors = {
@@ -99,12 +118,10 @@ export default function PersonalPathEditor({
   }
   function draft(): PathInput {
     return {
-      title: title.trim(),
-      goal: goal.trim() || null,
+      ...pathText(path, title, description, goal),
       operationId: crypto.randomUUID(),
       collectionRevision,
       revision: path?.revision,
-      description: description.trim() || null,
       ...(!path || itemsChanged
         ? {
             items: ids.map((materialId, position) => ({
