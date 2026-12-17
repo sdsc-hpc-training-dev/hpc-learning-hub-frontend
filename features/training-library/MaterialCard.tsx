@@ -8,6 +8,7 @@ interface MaterialCardProps {
   material: CatalogMaterial;
   compact?: boolean;
   returnTo?: string;
+  headingLevel?: 2 | 3;
 }
 
 function formatDate(value?: string | null) {
@@ -29,7 +30,9 @@ function truncate(value: string | null | undefined, length: number) {
   return clean.length > length ? `${clean.slice(0, length).trim()}…` : clean;
 }
 
-function headingTag(compact: boolean) {
+function headingTag(compact: boolean, headingLevel?: 2 | 3) {
+  if (headingLevel === 2) return "h2";
+  if (headingLevel === 3) return "h3";
   return compact ? "h3" : "h2";
 }
 
@@ -37,8 +40,9 @@ export default function MaterialCard({
   material,
   compact = false,
   returnTo,
+  headingLevel,
 }: Readonly<MaterialCardProps>) {
-  const Heading = headingTag(compact);
+  const Heading = headingTag(compact, headingLevel);
   const meta = [
     formatDate(material.date),
     material.series,
@@ -48,6 +52,7 @@ export default function MaterialCard({
       : null,
   ].filter(Boolean);
   const href = materialDetailsHref(material.id, returnTo);
+  const tracking = materialOpenEvent(material.id);
   const cardClassName = compact
     ? "material-card material-card--compact"
     : "material-card";
@@ -65,7 +70,7 @@ export default function MaterialCard({
           {meta.join(" | ") || "SDSC training material"}
         </div>
         <Heading>
-          <Link href={href} {...materialOpenEvent(material.id)}>
+          <Link href={href} {...tracking}>
             {title}
           </Link>
         </Heading>
@@ -82,11 +87,7 @@ export default function MaterialCard({
       </div>
       <div className="material-card__footer">
         <span>{resourceTypeSummary(material.resources)}</span>
-        <Link
-          className="text-link"
-          href={href}
-          {...materialOpenEvent(material.id)}
-        >
+        <Link className="text-link" href={href} {...tracking}>
           View material <span aria-hidden="true">→</span>
         </Link>
       </div>

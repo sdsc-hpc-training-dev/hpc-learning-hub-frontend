@@ -121,7 +121,7 @@ export default function StartHereView({
           {data.featuredMaterials.length ? (
             <div className="home-material-grid">
               {data.featuredMaterials.map((material) => (
-                <MaterialCard key={material.id} material={material} />
+                <MaterialCard key={material.id} material={material} headingLevel={3} />
               ))}
             </div>
           ) : (

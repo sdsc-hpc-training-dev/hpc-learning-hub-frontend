@@ -55,6 +55,18 @@ async function scanDateFilter(page, viewportName, scan) {
   await scan(`${viewportName}: reset filters`);
 }
 
+async function scanActionCards(page, viewportName, scan) {
+  const actions = page.locator(".route-action");
+  for (let index = 0; index < (await actions.count()); index += 1) {
+    const action = actions.nth(index);
+    await action.hover();
+    await scan(`${viewportName}: action ${index + 1} hover`);
+    await page.mouse.move(0, 0);
+    await action.focus();
+    await scan(`${viewportName}: action ${index + 1} focus`);
+  }
+}
+
 // Axe cannot evaluate text against a photo. Sample the brightest point
 // behind each text box, with the text hidden but its layout unchanged.
 async function checkTabletContrast(page) {
@@ -98,16 +110,19 @@ async function checkTabletContrast(page) {
   }
 }
 
-export async function scanInteractions(page, route, scan) {
-  if (new URL(route).pathname === "/") {
-    const namedWrappers = page.locator(
-      ".site-brand-lockup[aria-label], .hero-actions[aria-label], .home-topic-grid[aria-label]",
-    );
-    if (await namedWrappers.count()) {
-      throw new Error("Name the links instead of their generic layout wrappers.");
-    }
-    await checkTabletContrast(page);
+async function checkHomePage(page, route) {
+  if (new URL(route).pathname !== "/") return;
+  const namedWrappers = page.locator(
+    ".site-brand-lockup[aria-label], .hero-actions[aria-label], .home-topic-grid[aria-label]",
+  );
+  if (await namedWrappers.count()) {
+    throw new Error("Name the links instead of their generic layout wrappers.");
   }
+  await checkTabletContrast(page);
+}
+
+export async function scanInteractions(page, route, scan) {
+  await checkHomePage(page, route);
   const disclosureSelector = ["header", "main", "footer"]
     .flatMap((region) => [
       `${region} button[aria-expanded="false"]`,
@@ -120,6 +135,7 @@ export async function scanInteractions(page, route, scan) {
   ]) {
     await page.setViewportSize(viewport);
     await scan(`${viewport.name}: initial`);
+    await scanActionCards(page, viewport.name, scan);
 
     const disclosures = page.locator(disclosureSelector);
     const disclosureCount = await disclosures.count();
@@ -142,7 +158,8 @@ export async function scanInteractions(page, route, scan) {
     }
 
     await page.goto(route, { waitUntil: "load" });
-    if (new URL(route).pathname !== "/materials") continue;
+    const routeUrl = new URL(route);
+    if (routeUrl.pathname !== "/materials" || routeUrl.search) continue;
 
     await scanSelectFilters(page, viewport.name, scan);
 
