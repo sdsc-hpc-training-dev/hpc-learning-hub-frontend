@@ -19,6 +19,15 @@ import { useLearnerProfile } from "./LearnerProfileProvider";
 import DeletePathDialog from "./DeletePathDialog";
 import Collection from "./Collection";
 
+// Close while the triggering control is still in the document so native focus returns.
+function openBuilder(node: HTMLDialogElement | null) {
+  if (!node) return;
+  if (!node.open) node.showModal();
+  return () => {
+    if (node.open) node.close();
+  };
+}
+
 const tabs = [
   { name: "Bookmarks", key: "material", Icon: Star },
   { name: "Saved public paths", key: "publicPath", Icon: Route },
@@ -332,9 +341,7 @@ function Workspace({
         {editing && (
           <dialog
             className="pilot-builder"
-            ref={(node) => {
-              if (node && !node.open) node.showModal();
-            }}
+            ref={openBuilder}
             onCancel={(event) => {
               const form = event.currentTarget.querySelector("form");
               if (form?.dataset.saving === "true") {

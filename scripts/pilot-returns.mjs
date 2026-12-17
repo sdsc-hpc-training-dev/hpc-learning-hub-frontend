@@ -1,4 +1,5 @@
 /* global window, PageTransitionEvent */
+import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import console from "node:console";
 
@@ -211,12 +212,17 @@ export async function returns(browser, origin, width, checkpoints) {
   for (const [index, state] of checkpoints.entries()) {
     assert.equal(state.revision, index);
     assert.equal(Object.keys(state.preferences).length, Math.max(0, index - 1));
-    await resume(browser, origin, width, state);
+    const restarted = await chromium.launch({ channel: "chrome" });
+    try {
+      await resume(restarted, origin, width, state);
+    } finally {
+      await restarted.close();
+    }
   }
   for (const hours of [2, 24])
     await boundary(browser, origin, width, checkpoints[6], hours);
   console.log(
-    "Fresh contexts: 7 checkpoints, 3 logout retries and 2 simulated session limits",
+    "Fresh Chrome processes: 7 checkpoints, 3 logout retries and 2 simulated session limits",
     width,
   );
 }

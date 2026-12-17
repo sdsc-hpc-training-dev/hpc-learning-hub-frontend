@@ -137,8 +137,10 @@ async function checkMove(page, kind) {
 export async function checkCollections(page, origin, materials) {
   await page.goto(origin + "/my-learning");
   await checkMove(page, "material");
+  await countBoundaries(page, "material");
   await page.locator("#tab-publicPath").click();
   await checkMove(page, "public path");
+  await countBoundaries(page, "publicPath");
   await page.locator("#tab-material").click();
   await page.getByLabel("Include bookmarked materials").check();
   const ids = materials.map((row) => row.id);
@@ -166,6 +168,14 @@ export async function checkCollections(page, origin, materials) {
   }
   assert.ok(await pager.getByText("Next").isDisabled());
   console.log("Full discovery traversal", ids.length);
+  await page.getByLabel("Include bookmarked materials").uncheck();
+  await pager
+    .getByText("1–6 of " + String(ids.length - 11), { exact: true })
+    .waitFor();
+  await page.getByLabel("Include bookmarked materials").check();
+  await pager
+    .getByText("1–6 of " + String(ids.length), { exact: true })
+    .waitFor();
   const search = page.getByRole("searchbox", {
     name: "Search the Training Library",
   });
@@ -190,4 +200,38 @@ function windowOf(matches, ids, requested, size) {
     total,
     range: [total ? offset + 1 : 0, offset + items.length],
   };
+}
+
+/** @param {Page} page @param {string} kind */
+async function countBoundaries(page, kind) {
+  const tab = page.locator("#tab-" + kind + " span");
+  const cards = page.locator("[data-discover]");
+  const saved = page.locator("article[id^='saved-']");
+  const expected = await saved.evaluateAll((nodes) =>
+    nodes.map((node) => node.id),
+  );
+  assert.equal(expected.length, 1);
+  for (let count = 2; count <= 11; count++) {
+    const first = cards.first();
+    const id = await first.getAttribute("data-discover");
+    assert.ok(id);
+    await first.locator("button").press("Enter");
+    expected.unshift("saved-" + id);
+    await page.locator("#saved-" + id).waitFor();
+    assert.equal(await tab.innerText(), count >= 10 ? "10+" : String(count));
+    assert.deepEqual(
+      await saved.evaluateAll((nodes) => nodes.map((node) => node.id)),
+      expected.slice(0, 6),
+    );
+  }
+  const pager = page.getByRole("navigation", { name: "Saved" });
+  await pager.getByRole("button", { name: "Next" }).click();
+  await pager.getByText("7–11 of 11").waitFor();
+  assert.deepEqual(
+    await saved.evaluateAll((nodes) => nodes.map((node) => node.id)),
+    expected.slice(6),
+  );
+  assert.ok(await pager.getByRole("button", { name: "Next" }).isDisabled());
+  await pager.getByRole("button", { name: "Previous" }).click();
+  await pager.getByText("1–6 of 11").waitFor();
 }

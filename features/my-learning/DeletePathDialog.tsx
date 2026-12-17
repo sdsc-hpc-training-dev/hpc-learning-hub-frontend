@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 
 // eslint-disable-next-line max-lines-per-function -- Keep the native dialog and its pending/retry state together.
 export default function DeletePathDialog({
@@ -19,7 +19,7 @@ export default function DeletePathDialog({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     cancel.current?.focus();

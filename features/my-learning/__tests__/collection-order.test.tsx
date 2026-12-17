@@ -155,3 +155,55 @@ test("undo slots keep the six-card boundary and page order until the tab changes
     "saved-6",
   ]);
 });
+
+test.each(["revision", "snapshot"])(
+  "never merges a stale public path page after a %s change",
+  async (field) => {
+    let stale = true;
+    const fake = jest.fn(async (_: string, init: RequestInit) => {
+      await Promise.resolve();
+      if (typeof init.body !== "string") throw new Error("Expected JSON");
+      const { view, page } = JSON.parse(init.body) as {
+        view: string;
+        page: number;
+      };
+      const available = page === 1 ? ["one", "two", "three"] : ["four"];
+      const ids = view === "saved" ? [] : available;
+      const changed = stale && page === 2;
+      return {
+        page,
+        snapshot: changed && field === "snapshot" ? "old" : "current",
+        revision: changed && field === "revision" ? 0 : 1,
+        total: view === "saved" ? 0 : 4,
+        counts: { publicPath: 0 },
+        range: [1, ids.length],
+        items: ids.map((id) => ({
+          id,
+          title: id,
+          saved: false,
+          available: true,
+        })),
+      };
+    });
+    render(
+      <Collection
+        kind="publicPath"
+        request={fake as unknown as LearnerRequest}
+        updated={jest.fn()}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show more paths" }),
+    );
+    const reload = await screen.findByRole("button", { name: "Reload" });
+    expect(screen.queryByText("four")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Bookmark: one" }),
+    ).toBeDisabled();
+    stale = false;
+    fireEvent.click(reload);
+    expect(
+      await screen.findByRole("button", { name: "Bookmark: four" }),
+    ).toBeEnabled();
+  },
+);

@@ -70,6 +70,10 @@ interface UndoSlot {
   index: number;
   row: Row;
 }
+function requireSameVersion(first: Results, next: Results) {
+  if (first.snapshot !== next.snapshot || first.revision !== next.revision)
+    throw new Error("Collection changed");
+}
 async function savedWindow(
   request: LearnerRequest,
   kind: Kind,
@@ -92,6 +96,7 @@ async function savedWindow(
       revision: saved.revision,
       snapshot: saved.snapshot,
     });
+    requireSameVersion(saved, next);
     rows.push(...next.items);
   }
   for (const slot of here) rows.splice(slot.index - start, 0, slot.row);
@@ -113,6 +118,7 @@ async function suggestions(
   const items = first.items.slice();
   for (let p = 2; p <= limit; p++) {
     const next = await query(request, "publicPath", "discover", p, context);
+    requireSameVersion(first, next);
     items.push(...next.items);
   }
   return { ...first, items };
@@ -124,12 +130,12 @@ function validatePages(
   page: number,
   material: boolean,
 ) {
+  requireSameVersion(saved, other);
   const safeSaved = limitPage(savedPage, saved.total, 6);
   const safePage = limitPage(page, other.total, material ? 6 : 3);
   if (safeSaved !== savedPage || safePage !== page)
     return { saved: safeSaved, page: safePage };
-  if (saved.revision !== other.revision || saved.snapshot !== other.snapshot)
-    throw new Error("Collection changed");
+
   return null;
 }
 function discoverPage(

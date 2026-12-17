@@ -2,6 +2,7 @@
 /* global document, innerWidth, getComputedStyle */
 import console from "node:console";
 import process from "node:process";
+import { pathFixture, checkPaths } from "./pilot-paths.mjs";
 import { returns } from "./pilot-returns.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -152,6 +153,8 @@ try {
     let complete = false;
     let writes = 0;
     let saved = false;
+    const paths = pathFixture();
+    let testingPaths = false;
     const item = {
       id: "test",
       title: "Python for HPC",
@@ -170,6 +173,8 @@ try {
       const endpoint = url.pathname.slice(7);
       if (collection && endpoint.startsWith("/me/collections/"))
         return collection.reply(route, endpoint);
+      if (testingPaths && endpoint.startsWith("/me/learning-paths"))
+        return paths.reply(route, endpoint);
       return reply(route, endpoint);
     });
     /** @param {import('playwright').Route} route */
@@ -222,8 +227,8 @@ try {
       if (endpoint === "/me")
         return route.fulfill({
           json: {
-            id: "test",
-            username: "test",
+            id: paths.state.owner,
+            username: paths.state.owner,
             role: "learner",
             email: null,
             sessionContext: "5d27b38e-2e93-42ba-9521-c1e4ff2c1dad",
@@ -331,6 +336,12 @@ try {
     await page.getByText("Sign in with CILogon").waitFor();
     assert.equal(await page.getByLabel("Remove Python").count(), 0);
     await second.close();
+    if (process.argv.includes("--paths")) {
+      signed = true;
+      testingPaths = true;
+      await checkPaths(page, origin, paths);
+      testingPaths = false;
+    }
     const arg = process.argv.indexOf("--collections");
     if (arg > 0) {
       signed = true;

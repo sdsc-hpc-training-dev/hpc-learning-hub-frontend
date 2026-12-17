@@ -223,6 +223,7 @@ function verify(rows) {
 }
 /** @param {import('playwright').Page} page */
 async function negativeChecks(page) {
+  const detected = [];
   const svg = page
     .locator(".catalog-results:visible article.material-card [data-topic] svg")
     .first();
@@ -236,13 +237,16 @@ async function negativeChecks(page) {
     assert.throws(() => {
       verify(rows);
     }, /Icon mismatch/);
+    detected.push(mode);
     await page.reload();
     await svg.waitFor();
     verify(await inspect(page));
   }
+  return detected.sort((a, b) => a.localeCompare(b, "en"));
 }
 /** @param {import('playwright').Browser} browser @param {string} origin @param {number} width */
 async function traverse(browser, origin, width) {
+  let detected = [];
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -273,7 +277,7 @@ async function traverse(browser, origin, width) {
           : materials.slice((n - 1) * size, n * size).map((m) => m.id),
       );
       for (const row of rows) seen.push([row.id, String(row.key)]);
-      if (n === 1) await negativeChecks(page);
+      if (n === 1) detected = await negativeChecks(page);
     }
     assert.equal(new Set(seen.map(([id]) => id)).size, total);
     assert.deepEqual(errors, []);
@@ -287,7 +291,7 @@ async function traverse(browser, origin, width) {
         mode: candidate ? "isolated-candidate" : "offline",
       }),
     );
-    return seen;
+    return { seen, detected };
   } finally {
     await page.close();
   }
@@ -312,7 +316,7 @@ try {
     };
     if (candidate && output) {
       const proof = {
-        schema: "icon-all-v1",
+        schema: "icon-all-v2",
         mode: "isolated-candidate",
         snapshot,
         archiveSha256: source.archiveSha256,
@@ -322,9 +326,9 @@ try {
         stored: source.stored,
         repeat: source.repeat,
         gateway: apiRows,
-        views,
+        views: { 390: views[390].seen, 1440: views[1440].seen },
         defects: [],
-        detected: ["hidden", "missing", "wrong"],
+        detected: { 390: views[390].detected, 1440: views[1440].detected },
       };
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- Exclusive output file from local CLI, never an HTTP path.
       writeFileSync(output, JSON.stringify(proof), { flag: "wx" });
