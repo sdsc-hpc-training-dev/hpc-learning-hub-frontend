@@ -1,5 +1,43 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Umami tracking
+
+The root layout loads Umami once when both `NEXT_PUBLIC_UMAMI_SCRIPT_URL` and
+`NEXT_PUBLIC_UMAMI_WEBSITE_ID` are configured. No analytics package is needed.
+Umami records page views and client-side navigation automatically. Material links
+send `material-open` with `material-id`; resource links send `resource-open` with
+`material-id`, `resource-id`, and `resource-type`.
+
+For local testing, copy `.env.example` to `.env.local` if you do not already have
+one. Set `GATEWAY_URL` to your local API, the script URL to
+`http://localhost:3004/metric/script.js`, and the website ID to a separate
+`localhost` website entry in Umami. Restart `npm run dev` after changing these
+settings. Leave the two Umami variables blank to disable tracking.
+
+For the server, use the production website's ID and
+`https://learning-hub.sdsc.edu/metric/script.js`. The reverse proxy must forward
+`/metric` and its subpaths to the Umami container, preserving the `/metric`
+prefix; build Umami with `BASE_PATH=/metric`. Visitors must be able to reach
+both `/metric/script.js` and `/metric/api/send` without logging in. Keep Umami's
+database credentials and application secrets in the metrics deployment only.
+
+Next.js embeds `NEXT_PUBLIC_*` settings at **build time**. When building the
+frontend Docker image, pass both public values explicitly:
+
+```bash
+docker build -t learning-hub-frontend:umami \
+  --build-arg NEXT_PUBLIC_UMAMI_SCRIPT_URL=https://learning-hub.sdsc.edu/metric/script.js \
+  --build-arg NEXT_PUBLIC_UMAMI_WEBSITE_ID=YOUR_PRODUCTION_WEBSITE_ID .
+```
+
+Setting these only in the running frontend container will not enable tracking
+in an image built without them. Keep `GATEWAY_URL` as a server runtime setting.
+
+To verify, open the site with browser developer tools: `script.js` should return
+200, and page navigation and tracked clicks should produce successful POSTs to
+`/metric/api/send`. Confirm those views and events in the matching Umami website.
+Tracking blockers can prevent collection in individual browsers.
+
 ## Getting Started
 
 First, run the development server:
