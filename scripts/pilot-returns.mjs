@@ -41,6 +41,7 @@ function scenario(state) {
     limit: Infinity,
     attempts: 0,
     passive: 0,
+    unexpected: 0,
     reads: 0,
   };
   /** @param {import("playwright").Route} route @param {string} path */
@@ -101,7 +102,15 @@ async function open(browser, origin, width, state) {
   const { session, reply } = scenario(state);
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    if (
+      url.origin !== origin ||
+      /analytics|tracking|telemetry|umami|hubmetrics/i.test(url.pathname) ||
+      (route.request().method() !== "GET" &&
+        !url.pathname.startsWith("/api/v1/"))
+    ) {
+      session.unexpected++;
+      return route.abort();
+    }
     if (url.pathname === "/api/account-config")
       return route.fulfill({ json: { enabled: true } });
     if (url.pathname.startsWith("/api/v1/"))
@@ -152,6 +161,11 @@ async function resume(browser, origin, width, state) {
     }
   } finally {
     await context.close();
+    assert.equal(
+      session.unexpected,
+      0,
+      "Private visit attempted an unexpected request",
+    );
   }
 }
 
@@ -203,6 +217,11 @@ async function boundary(browser, origin, width, state, hours) {
     }
   } finally {
     await context.close();
+    assert.equal(
+      session.unexpected,
+      0,
+      "Private visit attempted an unexpected request",
+    );
   }
 }
 
