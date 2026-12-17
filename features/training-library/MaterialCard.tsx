@@ -1,8 +1,10 @@
+import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
 import { materialOpenEvent } from "@/features/analytics/events";
 import type { CatalogMaterial } from "@/lib/gateway/types";
 import { catalogPlainText, resourceTypeSummary } from "./presentation";
 import { materialDetailsHref } from "./navigation";
+import SaveMaterialButton from "@/features/my-learning/SaveMaterialButton";
 
 interface MaterialCardProps {
   material: CatalogMaterial;
@@ -30,6 +32,18 @@ function truncate(value: string | null | undefined, length: number) {
   return clean.length > length ? `${clean.slice(0, length).trim()}…` : clean;
 }
 
+function metadata(material: CatalogMaterial) {
+  const meta = [
+    formatDate(material.date),
+    material.series,
+    material.systems[0],
+    material.instructors.length
+      ? `Instructor: ${material.instructors.join(", ")}`
+      : null,
+  ].filter(Boolean);
+  return meta.join(" | ") || "SDSC training material";
+}
+
 function headingTag(compact: boolean, headingLevel?: 2 | 3) {
   if (headingLevel === 2) return "h2";
   if (headingLevel === 3) return "h3";
@@ -43,14 +57,6 @@ export default function MaterialCard({
   headingLevel,
 }: Readonly<MaterialCardProps>) {
   const Heading = headingTag(compact, headingLevel);
-  const meta = [
-    formatDate(material.date),
-    material.series,
-    material.systems[0],
-    material.instructors.length
-      ? `Instructor: ${material.instructors.join(", ")}`
-      : null,
-  ].filter(Boolean);
   const href = materialDetailsHref(material.id, returnTo);
   const tracking = materialOpenEvent(material.id);
   const cardClassName = compact
@@ -65,10 +71,14 @@ export default function MaterialCard({
 
   return (
     <article className={cardClassName}>
+      <SaveMaterialButton
+        materialId={material.id}
+        materialTitle={title}
+        placement="card"
+      />
       <div className="material-card__body">
-        <div className="material-card__meta">
-          {meta.join(" | ") || "SDSC training material"}
-        </div>
+        <TopicIcon iconKey={material.iconKey} />
+        <div className="material-card__meta">{metadata(material)}</div>
         <Heading>
           <Link href={href} {...tracking}>
             {title}

@@ -1,0 +1,68 @@
+.pilot-welcome {
+  background: #101f36;
+  position: relative;
+  isolation: isolate;
+  color: white;
+  padding-block: 3.5rem;
+}
+.pilot-welcome::before,
+.pilot-welcome::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.pilot-welcome::before {
+  left: min(44%, 100% - 620px);
+  background: url("/sdsc-east.jpg") center 48% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, black 24%);
+}
+.pilot-welcome::after {
+  background: linear-gradient(
+    90deg,
+    rgba(16, 31, 54, 0.98),
+    rgba(16, 31, 54, 0.93) 41%,
+    rgba(16, 31, 54, 0.12) 82%
+  );
+}
+.pilot-welcome h1 {
+  color: inherit;
+  font-size: 3.75rem;
+  line-height: 1.12;
+  margin: 0;
+  max-width: 690px;
+}
+.pilot-welcome h1 span {
+  display: block;
+}
+.pilot-welcome p {
+  color: inherit;
+  max-width: 570px;
+  font-size: 1.375rem;
+}
+.pilot-entry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3rem;
+  align-items: center;
+  padding-block: 2.75rem;
+}
+.pilot-entry h2 {
+  margin: 0;
+  font-size: 2rem;
+}
+.pilot-entry > div:last-child {
+  text-align: center;
+}
+@media (max-width: 800px) {
+  .pilot-entry {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .pilot-welcome h1 {
+    font-size: 2.3rem;
+  }
+  .pilot-welcome::after {
+    background: rgba(16, 31, 54, 0.83);
+  }
+}

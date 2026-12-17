@@ -55,6 +55,49 @@ async function scanDateFilter(page, viewportName, scan) {
   await scan(`${viewportName}: reset filters`);
 }
 
+// Axe cannot evaluate text against a photo. Sample the brightest point
+// behind each text box, with the text hidden but its layout unchanged.
+async function checkTabletContrast(page) {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.evaluate(() => document.fonts.ready);
+  for (const [selector, minimum] of [[".hero h1", 3], [".hero .lede", 4.5]]) {
+    const text = page.locator(selector);
+    const background = await text.screenshot({
+      style: ".hero * { -webkit-text-fill-color: transparent !important; }",
+    });
+    const ratio = await text.evaluate(async (element, png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      const luminance = (red, green, blue) => {
+        const linear = (value) => {
+          const v = value / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+      };
+      ctx.fillStyle = getComputedStyle(element).color;
+      ctx.fillRect(0, 0, 1, 1);
+      const foreground = luminance(...ctx.getImageData(0, 0, 1, 1).data);
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+      let brightest = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [red, green, blue] = pixels.subarray(i, i + 3);
+        brightest = Math.max(brightest, luminance(red, green, blue));
+      }
+      return (foreground + 0.05) / (brightest + 0.05);
+    }, background.toString("base64"));
+    if (!Number.isFinite(ratio) || ratio < minimum) {
+      throw new Error(`${selector} tablet contrast ${ratio}:1 below ${minimum}:1`);
+    }
+  }
+}
+
 async function scanActionCards(page, viewportName, scan) {
   const actions = page.locator(".route-action");
   for (let index = 0; index < (await actions.count()); index += 1) {
@@ -67,7 +110,18 @@ async function scanActionCards(page, viewportName, scan) {
   }
 }
 
+async function checkHomeGroups(page) {
+  const namedWrappers = page.locator(
+    ".site-brand-lockup[aria-label], .hero-actions[aria-label]:not([role='group']), .home-topic-grid[aria-label]:not([role='group'])",
+  );
+  if (await namedWrappers.count()) {
+    throw new Error("Name the links instead of their generic layout wrappers.");
+  }
+  await checkTabletContrast(page);
+}
+
 export async function scanInteractions(page, route, scan) {
+  if (new URL(route).pathname === "/") await checkHomeGroups(page);
   const disclosureSelector = ["header", "main", "footer"]
     .flatMap((region) => [
       `${region} button[aria-expanded="false"]`,

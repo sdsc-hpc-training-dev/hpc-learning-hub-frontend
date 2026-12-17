@@ -207,10 +207,12 @@ export function normalizeMaterial(material: GatewayMaterial): CatalogMaterial {
 
   return {
     id: material.id,
+    iconKey: material.iconKey,
     title,
     description,
     summary: description,
     date: eventEdition?.startAt,
+    seriesIds: material.seriesIds ?? [],
     topics: namedValues(material.topics),
     tools: namedValues(material.tools),
     systems: prioritizeTitleMatches(namedValues(material.systems), title),

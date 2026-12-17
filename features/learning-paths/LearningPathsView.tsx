@@ -1,7 +1,9 @@
+import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
 import InlineError from "@/components/ui/InlineError";
 import type { LearningPath, LearningPathItem } from "@/lib/gateway/types";
 import { catalogPlainText } from "@/features/training-library/presentation";
+import PersonalPathsLink from "./PersonalPathsLink";
 
 interface LearningPathsViewProps {
   paths: LearningPath[];
@@ -52,7 +54,7 @@ function PathCard({ path }: Readonly<{ path: LearningPath }>) {
 function EmptyPathsStatus() {
   return (
     <div className="learning-path-status" role="status">
-      <h2>No learning paths are available yet.</h2>
+      <h3>No public learning paths are available yet.</h3>
       <p>
         Browse the Training Library to find individual materials while paths are
         being prepared.
@@ -111,22 +113,20 @@ export function LearningPathsView({
             Start with a sequence, not a search box.
           </h1>
           <p>
-            Start with a curated learning path to build your skills in High
-            Performance Computing (HPC). These paths arrange HPC trainings into
-            a clear first journey. They are proposed guidance, not a completed
-            curriculum.
+            Follow an SDSC-curated sequence to build your high-performance
+            computing (HPC) skills.
           </p>
         </div>
       </section>
       <section className="section" aria-labelledby="available-paths-heading">
         <div className="section-shell">
-          <div className="section-heading">
+          <div className="section-heading public-paths-heading">
             <span className="eyebrow">Choose a goal</span>
-            <h2 id="available-paths-heading">Available learning paths</h2>
-            <p>
-              Each path organizes existing public materials into a practical
-              progression.
-            </p>
+            <div className="public-paths-title">
+              <h2 id="available-paths-heading">Public learning paths</h2>
+              <PersonalPathsLink />
+            </div>
+            <p>Explore training selected and ordered by the SDSC team.</p>
           </div>
           <AvailablePaths paths={paths} error={error} />
         </div>
@@ -147,6 +147,7 @@ function PathStep({
       <div>
         <h3>
           <Link href={`/materials/${encodeURIComponent(item.material.id)}`}>
+            <TopicIcon compact iconKey={item.material.iconKey} />{" "}
             {catalogPlainText(item.material.title) ||
               "Untitled training material"}
           </Link>
