@@ -12,7 +12,9 @@ function Pager({
   size,
   go,
   label,
+  savedCount,
 }: Readonly<{
+  savedCount?: number;
   results: Results;
   size: number;
   go: (page: number) => void;
@@ -23,7 +25,9 @@ function Pager({
   return (
     <nav className="pilot-actions" aria-label={label}>
       <span>
-        {range[0]}–{range[1]} of {total}
+        {savedCount === undefined || savedCount === total
+          ? [range[0], "–", range[1], " of ", total]
+          : [savedCount, " saved"]}
       </span>
       {last > 1 && (
         <>
@@ -62,6 +66,42 @@ function Pager({
   );
 }
 const promotionMs = 680;
+interface UndoSlot {
+  index: number;
+  row: Row;
+}
+async function savedWindow(
+  request: LearnerRequest,
+  kind: Kind,
+  page: number,
+  slots: UndoSlot[],
+  revision: number | null,
+) {
+  if (!slots.length) return query(request, kind, "saved", page);
+  // An undo slot occupies a position, not a bookmark. Read only the one or
+  // two server pages that intersect the visible six positions.
+  const start = (page - 1) * 6;
+  const offset = start - slots.filter((s) => s.index < start).length;
+  const first = Math.floor(offset / 6) + 1;
+  const saved = await query(request, kind, "saved", first);
+  if (revision !== saved.revision) return query(request, kind, "saved", page);
+  const rows = saved.items.slice(offset - (saved.page - 1) * 6);
+  const here = slots.filter((s) => s.index >= start && s.index < start + 6);
+  if (rows.length + here.length < 6 && saved.total > first * 6) {
+    const next = await query(request, kind, "saved", first + 1, {
+      revision: saved.revision,
+      snapshot: saved.snapshot,
+    });
+    rows.push(...next.items);
+  }
+  for (const slot of here) rows.splice(slot.index - start, 0, slot.row);
+  return {
+    ...saved,
+    page,
+    total: saved.total + slots.length,
+    items: rows.slice(0, 6),
+  };
+}
 async function suggestions(
   request: LearnerRequest,
   saved: Results,
@@ -76,6 +116,37 @@ async function suggestions(
     items.push(...next.items);
   }
   return { ...first, items };
+}
+function validatePages(
+  saved: Results,
+  other: Results,
+  savedPage: number,
+  page: number,
+  material: boolean,
+) {
+  const safeSaved = limitPage(savedPage, saved.total, 6);
+  const safePage = limitPage(page, other.total, material ? 6 : 3);
+  if (safeSaved !== savedPage || safePage !== page)
+    return { saved: safeSaved, page: safePage };
+  if (saved.revision !== other.revision || saved.snapshot !== other.snapshot)
+    throw new Error("Collection changed");
+  return null;
+}
+function discoverPage(
+  request: LearnerRequest,
+  kind: Kind,
+  saved: Results,
+  page: number,
+  terms: string,
+  include: boolean,
+) {
+  if (kind === "publicPath") return suggestions(request, saved, page);
+  return query(request, kind, "discover", page, {
+    terms,
+    includeSaved: include,
+    revision: saved.revision,
+    snapshot: saved.snapshot,
+  });
 }
 function PublicRange({
   items,
@@ -199,7 +270,8 @@ export default function Collection({
   const [uncertain, setUncertain] = useState(false);
   const [announcement, announce] = useState("");
   const [jump, show] = useState("");
-  const [removed, keep] = useState<Row[]>([]);
+  const removed = useRef<UndoSlot[]>([]);
+  const localRevision = useRef<number | null>(null);
   const clear = useRef<() => void>(() => undefined);
   const panel = useRef<HTMLDivElement>(null);
   const old = useRef<Map<string, DOMRect>>(new Map());
@@ -223,28 +295,30 @@ export default function Collection({
     const timer = setTimeout(
       () => {
         async function load() {
-          const saved = await query(request, kind, "saved", savedPage);
-          const other = !material
-            ? await suggestions(request, saved, page)
-            : await query(request, kind, "discover", page, {
-                terms,
-                includeSaved: include,
-                revision: saved.revision,
-                snapshot: saved.snapshot,
-              });
+          const saved = await savedWindow(
+            request,
+            kind,
+            savedPage,
+            removed.current,
+            localRevision.current,
+          );
+          if (!current()) return;
+          if (saved.revision !== localRevision.current) removed.current = [];
+          const other = await discoverPage(
+            request,
+            kind,
+            saved,
+            page,
+            terms,
+            include,
+          );
           if (current()) {
-            const safeSaved = limitPage(savedPage, saved.total, 6);
-            const safePage = limitPage(page, other.total, material ? 6 : 3);
-            if (safeSaved !== savedPage || safePage !== page) {
-              savePage(safeSaved);
-              go(safePage);
+            const safe = validatePages(saved, other, savedPage, page, material);
+            if (safe) {
+              savePage(safe.saved);
+              go(safe.page);
               return;
             }
-            if (
-              saved.revision !== other.revision ||
-              saved.snapshot !== other.snapshot
-            )
-              throw new Error("Collection changed");
             setResults({ saved, other });
             updated(saved);
             fail(false);
@@ -314,13 +388,22 @@ export default function Collection({
   }, [results]);
   function confirmIntent({ row, discover, index, from }: Intent) {
     announce(`${row.saved ? "Removed" : "Bookmarked"}: ${row.title ?? noun}`);
-    if (!discover && row.saved)
-      keep((items) => [
-        ...items.filter((item) => item.id !== row.id),
-        { ...row, saved: false },
-      ]);
-    else keep((items) => items.filter((item) => item.id !== row.id));
+    const slots = removed.current;
+    if (!discover && row.saved) {
+      slots.push({
+        index: (savedPage - 1) * 6 + index,
+        row: { ...row, saved: false },
+      });
+      slots.sort((a, b) => a.index - b.index);
+    }
     if (!row.saved) {
+      const undo = slots.find((slot) => slot.row.id === row.id);
+      removed.current = slots
+        .filter((slot) => slot !== undo)
+        .map((slot) => ({
+          ...slot,
+          index: slot.index + Number(!undo || slot.index < undo.index),
+        }));
       savePage(1);
       if (discover) {
         capturePositions();
@@ -343,6 +426,7 @@ export default function Collection({
         );
         if (!panel.current) return;
         revision = result.revision;
+        localRevision.current = revision;
         writes.current.shift();
         confirmIntent(intent);
         if (writes.current.length) promotion.current = null;
@@ -428,9 +512,7 @@ export default function Collection({
   }
   const saved = results?.saved,
     other = results?.other;
-  const retained = removed.filter(
-    (row) => !saved?.items.some((i) => i.id === row.id),
-  );
+
   return (
     <div ref={panel} tabIndex={-1}>
       <span role="status" className="sr-only">
@@ -458,13 +540,20 @@ export default function Collection({
       {!material && <p>These are the original paths curated by SDSC.</p>}
       {saved && (
         <>
-          {!saved.total && !retained.length && <p>No saved {noun}s yet.</p>}
+          {!saved.total && <p>No saved {noun}s yet.</p>}
           <div className="pilot-grid">
             {saved.items.map((row, i) => card(row, i))}
-            {retained.map((row, i) => card(row, i))}
           </div>
           {saved.total > 6 && (
-            <Pager results={saved} label="Saved" size={6} go={savePage} />
+            <Pager
+              results={saved}
+              label="Saved"
+              size={6}
+              go={savePage}
+              savedCount={
+                material ? saved.counts.material : saved.counts.publicPath
+              }
+            />
           )}
         </>
       )}

@@ -81,3 +81,77 @@ test("a lost write response reloads both lists before any new intent without rep
   });
   expect(attempts).toEqual([0, 1]);
 });
+function eightBookmarks() {
+  let ids = Array.from({ length: 8 }, (_, i) => String(i + 1));
+  let revision = 0;
+  const fake = jest.fn(async (path: string, init: RequestInit) => {
+    await Promise.resolve();
+    if (typeof init.body !== "string") throw new Error("Expected JSON");
+    const data = JSON.parse(init.body) as {
+      view: string;
+      saved: boolean;
+      page: number;
+    };
+    if (init.method === "PUT") {
+      const id = path.split("/").at(-1) ?? "";
+      ids = data.saved ? [id, ...ids] : ids.filter((v) => v !== id);
+      return { revision: ++revision };
+    }
+    const page = Math.min(data.page, Math.ceil(ids.length / 6));
+    const list = data.view === "saved" ? ids : [];
+    return {
+      revision,
+      page,
+      snapshot: "a",
+      total: list.length,
+      counts: { material: ids.length },
+      range: [1, 6],
+      items: list
+        .slice((page - 1) * 6, page * 6)
+        .map((id) => ({ id, saved: true, title: id, available: true })),
+    };
+  });
+  return fake as unknown as LearnerRequest;
+}
+test("undo slots keep the six-card boundary and page order until the tab changes", async () => {
+  render(
+    <Collection
+      request={eightBookmarks()}
+      kind="material"
+      updated={jest.fn()}
+    />,
+  );
+  const positions = () =>
+    Array.from(document.querySelectorAll("article"), (el) => el.id);
+  const update = async (id: string, pressed: boolean) => {
+    const name = "Bookmark: " + id;
+    fireEvent.click(
+      await screen.findByRole("button", { name, pressed: !pressed }),
+    );
+    await screen.findByRole("button", { name, pressed });
+  };
+  await update("2", false);
+  await update("4", false);
+  expect(positions()).toEqual([
+    "saved-1",
+    "saved-2",
+    "saved-3",
+    "saved-4",
+    "saved-5",
+    "saved-6",
+  ]);
+  fireEvent.click(screen.getByText("Next"));
+  await waitFor(() => {
+    expect(positions()).toEqual(["saved-7", "saved-8"]);
+  });
+  fireEvent.click(screen.getByText("Previous"));
+  await update("2", true);
+  expect(positions()).toEqual([
+    "saved-2",
+    "saved-1",
+    "saved-3",
+    "saved-4",
+    "saved-5",
+    "saved-6",
+  ]);
+});

@@ -9,6 +9,7 @@ import { once } from "node:events";
 import next from "next";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkCollections, collectionFixture } from "./pilot-collections.mjs";
 
 /** @param {unknown} data */
 function parseRequest(data) {
@@ -126,6 +127,8 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(7000);
     let signed = false;
+    /** @type {ReturnType<typeof collectionFixture>|undefined} */
+    let collection;
     const base = {
       displayName: "Taylor Kim",
       email: "test@example.test",
@@ -156,6 +159,8 @@ try {
       if (!url.pathname.startsWith("/api/v1/")) return route.continue();
       if (!signed) return route.fulfill({ status: 401, json: {} });
       const endpoint = url.pathname.slice(7);
+      if (collection && endpoint.startsWith("/me/collections/"))
+        return collection.reply(route, endpoint);
       return reply(route, endpoint);
     });
     /** @param {import('playwright').Route} route */
@@ -295,6 +300,15 @@ try {
     await page.getByText("Sign in with CILogon").waitFor();
     assert.equal(await page.getByLabel("Remove Python").count(), 0);
     await second.close();
+    const arg = process.argv.indexOf("--collections");
+    if (arg > 0) {
+      signed = true;
+      const root = process.argv.at(arg + 1);
+      assert.ok(root);
+      collection = collectionFixture(root);
+      await checkCollections(page, origin, collection.materials);
+      collection = undefined;
+    }
     async function reviewQuestions() {
       signed = true;
       onboardingMode = true;

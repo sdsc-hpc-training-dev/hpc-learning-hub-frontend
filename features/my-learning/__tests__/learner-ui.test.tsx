@@ -81,6 +81,7 @@ function mockBackend(
   logoutStatus = 204,
   setupComplete = true,
 ) {
+  let collectionRevision = 0;
   let saved = empty ? [] : [...bookmarks];
   let paths = empty ? [] : [initialPath];
   let profile = {
@@ -133,7 +134,7 @@ function mockBackend(
       return Promise.resolve(
         reply({
           items,
-          revision: 0,
+          revision: collectionRevision,
           page: 1,
           range: [1, items.length],
           total: items.length,
@@ -151,7 +152,7 @@ function mockBackend(
       saved = body.includes('"saved":true')
         ? [...saved, bookmarks[0]]
         : saved.filter((b) => b.materialId !== "one");
-      return Promise.resolve(reply({ revision: 1 }));
+      return Promise.resolve(reply({ revision: ++collectionRevision }));
     }
     if (url === "/api/v1/me/bookmarks" && method === "POST") {
       saved = [...saved, bookmarks[0]];
@@ -278,8 +279,10 @@ test("unstar is reversible and saved public paths remain separate", async () => 
     name: "Bookmark: First material",
     pressed: true,
   });
+  const slot = document.querySelector("#saved-one")?.parentElement;
   fireEvent.click(star);
   await waitFor(() => {
+    expect(slot?.firstElementChild?.id).toBe("saved-one");
     expect(document.querySelector("#saved-one button")).toHaveAttribute(
       "aria-pressed",
       "false",
