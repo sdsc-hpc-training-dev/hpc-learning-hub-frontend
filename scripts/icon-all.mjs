@@ -1,9 +1,9 @@
-// Offline ICON-ALL regression. This fixture is never a promotion attestation.
-/* global getComputedStyle */
+// Offline regression or isolated ICON-ALL evidence. Approval is always external.
+/* global getComputedStyle, fetch */
 import assert from "node:assert/strict";
 import console from "node:console";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import process from "node:process";
@@ -11,6 +11,13 @@ import { chromium } from "playwright";
 import next from "next";
 
 const [, , root, inventory] = process.argv;
+const candidate = process.argv.at(4);
+const output = process.argv.at(5);
+assert.ok(process.argv.length === 4 || process.argv.length === 6);
+if (candidate !== undefined) {
+  assert.match(candidate, /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/);
+  assert.ok(output);
+}
 assert.ok(
   root && inventory,
   "Pass the offline snapshot folder and expected topic inventory",
@@ -25,10 +32,12 @@ function parse(text) {
   return JSON.parse(text);
 }
 /** @typedef {{ id: string, iconKey: keyof typeof drawings, topic: string }} Expected */
-const { snapshot, expected } =
-  /** @type {{snapshot:string,expected:Expected[]}} */ (
+/** @typedef {[string, string]} Pair */
+const source =
+  /** @type {{snapshot:string, expected:Expected[], stored: Pair[], repeat: Pair[], version:number, archiveSha256:string, synthetic:boolean}} */ (
     parse(readFixture(inventory))
   );
+const { snapshot, expected } = source;
 assert.ok(
   typeof snapshot === "string" &&
     snapshot.length > 0 &&
@@ -94,6 +103,45 @@ const drawings = {
 const size = 10;
 const total = materials.length;
 const totalPages = Math.ceil(total / size);
+/** @type {Pair[]} */
+const apiRows = [];
+async function inspectGateway() {
+  assert.match(source.archiveSha256, /^[0-9a-f]{64}$/);
+  assert.equal(typeof source.synthetic, "boolean");
+  const pairs = expected.map(({ id, iconKey }) => [id, iconKey]);
+  assert.deepEqual(source.stored, pairs);
+  assert.deepEqual(source.repeat, pairs);
+  for (let page = 1; page <= totalPages; page++) {
+    const url = new URL("/api/v1/materials", candidate);
+    url.search = new URLSearchParams({
+      page: String(page),
+      sort: "recommended",
+      pageSize: String(size),
+    }).toString();
+    const result = await fetch(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(result.status, 200);
+    const body =
+      /** @type {{items:Expected[], page:number, total:number, totalPages:number, pageSize:number}} */ (
+        parse(await result.text())
+      );
+    assert.deepEqual(
+      [body.page, body.pageSize, body.total, body.totalPages],
+      [page, size, total, totalPages],
+    );
+    assert.equal(body.items.length, Math.min(size, total - apiRows.length));
+    for (const { id, iconKey } of body.items) {
+      assert.ok(
+        typeof iconKey === "string" &&
+          expectedById.get(id)?.iconKey === iconKey,
+      );
+      apiRows.push([id, iconKey]);
+    }
+  }
+  assert.equal(new Set(apiRows.map(([id]) => id)).size, total);
+}
 const gateway = createServer((req, res) => {
   const { pathname, searchParams } = new URL(req.url, "http://127.0.0.1");
   const page = Number(searchParams.get("page"));
@@ -203,6 +251,7 @@ async function traverse(browser, origin, width) {
       ? route.continue()
       : route.abort(),
   );
+  /** @type {Pair[]} */
   const seen = [];
   try {
     for (let n = 1; n <= totalPages; n++) {
@@ -219,12 +268,14 @@ async function traverse(browser, origin, width) {
       verify(rows);
       assert.deepEqual(
         rows.map((r) => r.id),
-        materials.slice((n - 1) * size, n * size).map((m) => m.id),
+        candidate
+          ? apiRows.slice((n - 1) * size, n * size).map(([id]) => id)
+          : materials.slice((n - 1) * size, n * size).map((m) => m.id),
       );
-      seen.push(...rows.map((r) => r.id));
+      for (const row of rows) seen.push([row.id, String(row.key)]);
       if (n === 1) await negativeChecks(page);
     }
-    assert.equal(new Set(seen).size, total);
+    assert.equal(new Set(seen.map(([id]) => id)).size, total);
     assert.deepEqual(errors, []);
     console.log(
       JSON.stringify({
@@ -233,16 +284,18 @@ async function traverse(browser, origin, width) {
         totalPages,
         checked: seen.length,
         negativeChecks: 3,
-        mode: "offline",
+        mode: candidate ? "isolated-candidate" : "offline",
       }),
     );
+    return seen;
   } finally {
     await page.close();
   }
 }
 
 process.env.ENABLE_ACCOUNTS = "false";
-process.env.GATEWAY_URL = await start(gateway);
+if (candidate) await inspectGateway();
+process.env.GATEWAY_URL = candidate ?? (await start(gateway));
 const app = next({ dev: false, hostname: "127.0.0.1" });
 const handler = app.getRequestHandler();
 const server = createServer((request, response) => {
@@ -253,7 +306,29 @@ try {
   const origin = await start(server);
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    for (const width of [390, 1440]) await traverse(browser, origin, width);
+    const views = {
+      390: await traverse(browser, origin, 390),
+      1440: await traverse(browser, origin, 1440),
+    };
+    if (candidate && output) {
+      const proof = {
+        schema: "icon-all-v1",
+        mode: "isolated-candidate",
+        snapshot,
+        archiveSha256: source.archiveSha256,
+        classificationVersion: source.version,
+        synthetic: source.synthetic,
+        expected: expected.map(({ id, iconKey }) => [id, iconKey]),
+        stored: source.stored,
+        repeat: source.repeat,
+        gateway: apiRows,
+        views,
+        defects: [],
+        detected: ["hidden", "missing", "wrong"],
+      };
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Exclusive output file from local CLI, never an HTTP path.
+      writeFileSync(output, JSON.stringify(proof), { flag: "wx" });
+    }
   } finally {
     await browser.close();
   }
@@ -262,6 +337,7 @@ try {
   console.error(error);
 } finally {
   for (const instance of [server, gateway]) {
+    if (!instance.listening) continue;
     instance.closeAllConnections();
     instance.close();
   }
