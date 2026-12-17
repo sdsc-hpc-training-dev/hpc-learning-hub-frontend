@@ -1,0 +1,137 @@
+name: Automatic Dev Image Creation
+
+on:
+  push:
+    branches: ["release/*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release number, for example 1.2.3 (optional on release/v1.2.3)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      MANIFEST_DISPATCH_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: frontend-release-image-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/sdsc-hpc-training-dev/hpc-learning-hub-frontend
+
+jobs:
+  publish-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Determine version and check dispatch credentials
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          DISPATCH_TOKEN: ${{ secrets.MANIFEST_DISPATCH_TOKEN }}
+        shell: bash
+        run: |
+          version="$INPUT_VERSION"
+          if [[ -z "$version" && "$GITHUB_REF_NAME" =~ ^release/v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Provide a version like 1.2.3 or run on release/v1.2.3."
+            exit 1
+          fi
+          if [[ -z "$DISPATCH_TOKEN" ]]; then
+            echo "::error::Configure MANIFEST_DISPATCH_TOKEN with Actions write access to the gateway repository."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+          cache: npm
+      - run: npm ci
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Run tests
+        run: npm run test:coverage -- --ci --runInBand --detectOpenHandles
+      - uses: docker/setup-buildx-action@v3
+      - name: Build release image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Scan release image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Smoke-test release image
+        shell: bash
+        run: |
+          docker run --detach --name frontend-release --publish 19080:3000 "$IMAGE_NAME:sha-$GITHUB_SHA"
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error --connect-timeout 2 --max-time 3 http://localhost:19080/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Frontend startup check failed."
+          exit 1
+      - name: Show logs and remove test container
+        if: always()
+        run: |
+          docker logs frontend-release || true
+          docker rm --force frontend-release || true
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish SHA, version, and dev tags
+        run: |
+          docker push "$IMAGE_NAME:sha-$GITHUB_SHA"
+          docker tag "$IMAGE_NAME:sha-$GITHUB_SHA" "$IMAGE_NAME:$IMAGE_VERSION-dev"
+          docker push "$IMAGE_NAME:$IMAGE_VERSION-dev"
+          docker tag "$IMAGE_NAME:sha-$GITHUB_SHA" "$IMAGE_NAME:dev"
+          docker push "$IMAGE_NAME:dev"
+
+  request-manifest:
+    name: Ask gateway to publish paired manifest
+    needs: publish-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.MANIFEST_DISPATCH_TOKEN }}
+      VERSION: ${{ needs.publish-image.outputs.version }}
+      MANIFEST_REF: ${{ vars.MANIFEST_WORKFLOW_REF || 'dev' }}
+    steps:
+      - name: Dispatch gateway manifest workflow
+        run: |
+          gh workflow run release-manifest.yml \
+            --repo sdsc-hpc-training-dev/hpc-learning-hub-apigateway \
+            --ref "$MANIFEST_REF" \
+            -f "version=$VERSION"
+          echo "Requested gateway manifest for $VERSION-dev. Inspect the gateway Actions run for publication results." >> "$GITHUB_STEP_SUMMARY"

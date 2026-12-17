@@ -1,5 +1,6 @@
 import TopicIcon from "@/features/training-library/TopicIcon";
 import Link from "next/link";
+import { materialOpenEvent } from "@/features/analytics/events";
 import type { CatalogMaterial } from "@/lib/gateway/types";
 import { catalogPlainText, resourceTypeSummary } from "./presentation";
 import { materialDetailsHref } from "./navigation";
@@ -9,6 +10,7 @@ interface MaterialCardProps {
   material: CatalogMaterial;
   compact?: boolean;
   returnTo?: string;
+  headingLevel?: 2 | 3;
 }
 
 function formatDate(value?: string | null) {
@@ -41,7 +43,10 @@ function metadata(material: CatalogMaterial) {
   ].filter(Boolean);
   return meta.join(" | ") || "SDSC training material";
 }
-function headingTag(compact: boolean) {
+
+function headingTag(compact: boolean, headingLevel?: 2 | 3) {
+  if (headingLevel === 2) return "h2";
+  if (headingLevel === 3) return "h3";
   return compact ? "h3" : "h2";
 }
 
@@ -49,9 +54,11 @@ export default function MaterialCard({
   material,
   compact = false,
   returnTo,
+  headingLevel,
 }: Readonly<MaterialCardProps>) {
-  const Heading = headingTag(compact);
+  const Heading = headingTag(compact, headingLevel);
   const href = materialDetailsHref(material.id, returnTo);
+  const tracking = materialOpenEvent(material.id);
   const cardClassName = compact
     ? "material-card material-card--compact"
     : "material-card";
@@ -73,7 +80,9 @@ export default function MaterialCard({
         <TopicIcon iconKey={material.iconKey} />
         <div className="material-card__meta">{metadata(material)}</div>
         <Heading>
-          <Link href={href}>{title}</Link>
+          <Link href={href} {...tracking}>
+            {title}
+          </Link>
         </Heading>
         <p>{summary}</p>
         <div className="tag-row" role="group" aria-label="Topics and tools">
@@ -88,7 +97,7 @@ export default function MaterialCard({
       </div>
       <div className="material-card__footer">
         <span>{resourceTypeSummary(material.resources)}</span>
-        <Link className="text-link" href={href}>
+        <Link className="text-link" href={href} {...tracking}>
           View material <span aria-hidden="true">→</span>
         </Link>
       </div>
