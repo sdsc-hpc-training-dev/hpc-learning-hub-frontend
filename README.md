@@ -33,6 +33,10 @@ docker build -t learning-hub-frontend:umami \
 Setting these only in the running frontend container will not enable tracking
 in an image built without them. Keep `GATEWAY_URL` as a server runtime setting.
 
+For GitHub production image builds, set repository Actions variables
+`NEXT_PUBLIC_UMAMI_SCRIPT_URL` and `NEXT_PUBLIC_UMAMI_WEBSITE_ID` to those same
+public production values.
+
 To verify, open the site with browser developer tools: `script.js` should return
 200, and page navigation and tracked clicks should produce successful POSTs to
 `/metric/api/send`. Confirm those views and events in the matching Umami website.
