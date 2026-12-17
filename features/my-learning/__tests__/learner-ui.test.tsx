@@ -80,6 +80,7 @@ function mockBackend(
   empty = false,
   logoutStatus = 204,
   setupComplete = true,
+  previous = {},
 ) {
   let collectionRevision = 0;
   let saved = empty ? [] : [...bookmarks];
@@ -93,6 +94,7 @@ function mockBackend(
     preferencesAvailable: true,
     preferences: {},
     vocabularyVersion: "pilot-1",
+    ...previous,
   };
   // eslint-disable-next-line complexity, sonarjs/cognitive-complexity, max-lines-per-function
   const fetchMock = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -363,6 +365,35 @@ test("contact changes are atomic, cancelable, and only first name is used", asyn
     }),
   );
 });
+test("earlier answers are reviewable without silently resubmitting them", async () => {
+  const calls = mockBackend(false, false, 204, false, {
+    previousName: "A-B",
+    previousChoices: [{ group: "topics", values: ["data-management"] }],
+  });
+  render(
+    <SessionProvider>
+      <MyLearningView />
+    </SessionProvider>,
+  );
+  expect(await screen.findByText("A-B")).toBeVisible();
+  expect(screen.getByText("Topics: data-management")).toBeVisible();
+  expect(screen.getByText(/once you confirm it/)).toBeVisible();
+  expect(screen.getByText("Continue")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Preferred name/), {
+    target: { value: "Taylor" },
+  });
+  fireEvent.click(screen.getByText("Continue"));
+  await screen.findByText("Thanks, Taylor!");
+  const patch = calls.mock.calls.find(
+    ([, init]) => init?.method === "PATCH",
+  )?.[1]?.body;
+  expect(typeof patch === "string" && JSON.parse(patch)).toEqual({
+    displayName: "Taylor",
+    additionalEmail: null,
+    revision: 0,
+  });
+});
+
 test("a required preferred name gates private reads and starts five optional questions", async () => {
   const calls = mockBackend(false, false, 204, false);
   render(

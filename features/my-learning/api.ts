@@ -34,6 +34,8 @@ export interface PathInput {
   items?: { materialId: string; position: number; source?: string }[];
 }
 export interface LearnerProfile {
+  previousName?: string;
+  previousChoices?: { group: string; values: string[] }[];
   displayName: string | null;
   email: string | null;
   revision: number;

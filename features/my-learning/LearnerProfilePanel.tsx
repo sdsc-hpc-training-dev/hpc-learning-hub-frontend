@@ -20,6 +20,7 @@ import {
   icons,
   selectedLabels,
   answersFor,
+  labels,
 } from "./Preferences";
 
 // eslint-disable-next-line max-lines-per-function -- Keep the link fragment and explicit confirmation in one component.
@@ -106,6 +107,39 @@ function duration(step: number, answered: boolean) {
   if (!step) return 3825;
   return answered ? 2775 : 2100;
 }
+function ProfileReview({ profile }: Readonly<{ profile: LearnerProfile }>) {
+  const names = new Map<string, string>(
+    groups.map((g, i) => [g, labels.at(i) ?? g]),
+  );
+  return (
+    <>
+      {profile.previousName && (
+        <p>
+          Your previous name was <bdi>{profile.previousName}</bdi>. Please enter
+          a preferred name with 3 to 50 letters and spaces.
+        </p>
+      )}
+      {profile.preferencesAvailable && !!profile.previousChoices?.length && (
+        <section>
+          <h3>Review your earlier choices</h3>
+          <p>
+            Some options have changed. Your earlier answers stay on file unless
+            you replace them in that section.
+          </p>
+          <ul>
+            {profile.previousChoices.map(({ group, values }) => (
+              <li key={group}>
+                {names.get(group) ?? group}:{" "}
+                {values.join(", ") || "No longer available"}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
 function Reminders({ deadline }: Readonly<{ deadline: string | null }>) {
   return (
     <details>
@@ -274,6 +308,7 @@ function ProfileForm({
                 <h2>
                   <UserRound size={23} aria-hidden /> Contact details
                 </h2>
+                <ProfileReview profile={profile} />
                 <div className="pilot-contact">
                   <label>
                     Preferred name
@@ -314,13 +349,18 @@ function ProfileForm({
                         setEmail(e.target.value);
                       }}
                       aria-invalid={!emailOK}
-                      aria-describedby="email-error"
+                      aria-describedby="email-error contact-policy"
                     />
                     <span id="email-error" role="alert">
                       {!emailOK ? "Enter a valid email address." : ""}
                     </span>
                   </label>
                 </div>
+                <p id="contact-policy">
+                  Account reminders go to your current UC San Diego email, if
+                  provided, and to your additional email once you confirm it.
+                  Neither address replaces CILogon for sign-in.
+                </p>
                 {step < 0 && (
                   <>
                     <Confirmation profile={profile} refresh={refresh} />
