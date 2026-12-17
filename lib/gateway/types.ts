@@ -34,6 +34,7 @@ export interface GatewayMaterial {
   title: string | null;
   description: string | null;
   eventEditions: GatewayEventEdition[];
+  seriesIds?: string[];
   topics: NamedCatalogItem[];
   tools: NamedCatalogItem[];
   systems: NamedCatalogItem[];
@@ -69,6 +70,7 @@ export interface CatalogMaterial {
   instructors: string[];
   program?: string | null;
   series?: string | null;
+  seriesIds?: string[];
   resources: CatalogResource[];
   primaryUrl?: string | null;
 }
