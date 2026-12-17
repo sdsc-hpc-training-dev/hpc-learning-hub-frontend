@@ -335,8 +335,18 @@ function Workspace({
             ref={(node) => {
               if (node && !node.open) node.showModal();
             }}
-            onCancel={() => {
+            onCancel={(event) => {
+              const form = event.currentTarget.querySelector("form");
+              if (form?.dataset.saving === "true") {
+                event.preventDefault();
+                return;
+              }
               edit(undefined);
+              if (form?.dataset.reconcile === "true") {
+                open(2);
+                void refresh();
+                void reloadBookmarks().catch(() => undefined);
+              }
             }}
           >
             <PersonalPathEditor

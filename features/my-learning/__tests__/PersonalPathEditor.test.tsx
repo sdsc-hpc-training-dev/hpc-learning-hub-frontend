@@ -1,8 +1,46 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import PersonalPathEditor from "../PersonalPathEditor";
 import { savePath } from "../api";
+import { RequestError } from "@/features/auth/api";
 jest.mock("../api", () => ({ savePath: jest.fn() }));
 const privateRequest = jest.fn();
+
+test.each([0, 409])(
+  "reconciles a path save after status %i",
+  async (status) => {
+    const save = jest.mocked(savePath);
+    save.mockClear().mockRejectedValueOnce(new RequestError(status));
+    const reload = jest.fn().mockResolvedValue(undefined);
+    render(
+      <PersonalPathEditor
+        privateRequest={privateRequest}
+        bookmarks={[{ id: "b1", materialId: "one", createdAt: "" }]}
+        onSaved={reload}
+        onCancel={jest.fn()}
+        collectionRevision={12}
+      />,
+    );
+    const title = screen.getByLabelText("Title");
+    fireEvent.change(title, { target: { value: "Sequence" } });
+    fireEvent.click(screen.getByLabelText("Add Material one to path"));
+    fireEvent.click(screen.getByRole("button", { name: "Save path" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    expect(title).toBeDisabled();
+    if (status === 409) {
+      expect(screen.getByRole("button", { name: "Save path" })).toBeDisabled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload and review" }),
+      );
+      expect(save).toHaveBeenCalledTimes(1);
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+      expect(save.mock.calls[1]?.[1]).toBe(save.mock.calls[0]?.[1]);
+    }
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  },
+);
 
 test("creates a path with selected materials in the chosen order", async () => {
   (savePath as jest.Mock).mockResolvedValue(undefined);
