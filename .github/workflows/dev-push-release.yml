@@ -221,6 +221,8 @@ jobs:
   create-release-branch:
     name: Create Release Branch
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     needs:
       [
         install,
@@ -243,22 +245,27 @@ jobs:
           fetch-depth: 0
 
       - name: Create release branch if commit message matches RELEASE-*
+        id: release
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          COMMIT_MSG="${{ github.event.head_commit.message }}"
-          echo "Commit message: $COMMIT_MSG"
-
-          # Extract RELEASE-* tag from commit message
-          RAW_MATCH=$(echo "$COMMIT_MSG" | grep -oE "RELEASE-[a-zA-Z0-9.\_-]+" | head -n 1 || true)
-
-          if [ -n "$RAW_MATCH" ]; then
-            # Format: RELEASE-0.0.0 -> release/v0.0.0
-            VERSION="${RAW_MATCH#RELEASE-}"
-            [[ "$VERSION" == v* ]] || VERSION="v${VERSION}"
-            BRANCH_NAME="release/${VERSION}"
+          subject="${COMMIT_MSG%%$'\n'*}"
+          if [[ "$subject" == RELEASE-* ]]; then
+            VERSION="${subject#RELEASE-}"
+            VERSION="${VERSION#v}"
+            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Use a commit subject like RELEASE-1.2.3."
+              exit 1
+            fi
+            BRANCH_NAME="release/v${VERSION}"
             echo "Target Branch Name: $BRANCH_NAME"
 
             if git ls-remote --exit-code --heads origin "$BRANCH_NAME"; then
-              echo "Branch '$BRANCH_NAME' already exists on remote."
+              branch_sha=$(git ls-remote --heads origin "$BRANCH_NAME" | cut -f1)
+              if [[ "$branch_sha" != "$GITHUB_SHA" ]]; then
+                echo "::error::$BRANCH_NAME points to another commit. Use a new version or run Automatic Dev Image Creation on the desired ref manually."
+                exit 1
+              fi
             else
               echo "Creating release branch: $BRANCH_NAME"
               git config user.name "github-actions[bot]"
@@ -266,6 +273,20 @@ jobs:
               git checkout -b "$BRANCH_NAME"
               git push origin "$BRANCH_NAME"
             fi
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           else
             echo "No 'RELEASE-*' pattern found in commit message. Skipping branch creation."
           fi
+
+  release-image:
+    name: Publish versioned release image and request manifest
+    needs: create-release-branch
+    if: needs.create-release-branch.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/automatic-dev-image.yml
+    with:
+      version: ${{ needs.create-release-branch.outputs.version }}
+    secrets:
+      MANIFEST_DISPATCH_TOKEN: ${{ secrets.MANIFEST_DISPATCH_TOKEN }}
