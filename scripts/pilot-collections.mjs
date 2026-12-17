@@ -134,7 +134,12 @@ async function checkMove(page, kind) {
 }
 
 /** @param {Page} page @param {string} origin @param {Material[]} materials */
-export async function checkCollections(page, origin, materials) {
+export async function checkCollections(
+  page,
+  origin,
+  materials,
+  connected = false,
+) {
   await page.goto(origin + "/my-learning");
   await checkMove(page, "material");
   await countBoundaries(page, "material");
@@ -168,9 +173,13 @@ export async function checkCollections(page, origin, materials) {
   }
   assert.ok(await pager.getByText("Next").isDisabled());
   console.log("Full discovery traversal", ids.length);
+  if (connected) await connectedChecks(page, ids);
+
   await page.getByLabel("Include bookmarked materials").uncheck();
   await pager
-    .getByText("1–6 of " + String(ids.length - 11), { exact: true })
+    .getByText("1–6 of " + String(ids.length - (connected ? 12 : 11)), {
+      exact: true,
+    })
     .waitFor();
   await page.getByLabel("Include bookmarked materials").check();
   await pager
@@ -234,4 +243,34 @@ async function countBoundaries(page, kind) {
   assert.ok(await pager.getByRole("button", { name: "Next" }).isDisabled());
   await pager.getByRole("button", { name: "Previous" }).click();
   await pager.getByText("1–6 of 11").waitFor();
+}
+
+/** @param {Page} page @param {string[]} ids */
+async function connectedChecks(page, ids) {
+  const last = ids.at(-1);
+  assert.ok(last);
+  const discovery = page.locator("[data-discover]");
+  const card = discovery.last();
+  assert.equal(await card.getAttribute("data-discover"), last);
+  await card.locator("button").press("Enter");
+  await page.locator("#saved-" + last).waitFor();
+  assert.equal(await discovery.last().getAttribute("data-discover"), last);
+  const search = page.getByRole("searchbox", {
+    name: "Search the Training Library",
+  });
+  // In the pinned December fixture Apptainer is tool evidence, not title text.
+  const target = page.locator('[data-discover="20000005"]');
+  await search.fill("aPPtainer comet visualization python");
+  await target.waitFor();
+  const first = await discovery.allTextContents();
+  await search.fill("nomatchfixture");
+  await page.getByText("No matching materials.").waitFor();
+  await search.fill("python visualization Comet Apptainer");
+  await target.waitFor();
+  assert.deepEqual(await discovery.allTextContents(), first);
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Discovery" })
+    .getByText("1–6 of " + String(ids.length), { exact: true })
+    .waitFor();
 }

@@ -3,6 +3,7 @@
 import console from "node:console";
 import process from "node:process";
 import { pathFixture, checkPaths } from "./pilot-paths.mjs";
+import { bridge } from "./pilot-bridge.mjs";
 import { guestFallback } from "./pilot-guest.mjs";
 import { returns } from "./pilot-returns.mjs";
 import { chromium } from "playwright";
@@ -357,8 +358,10 @@ try {
       signed = true;
       const root = process.argv.at(arg + 1);
       assert.ok(root);
-      collection = collectionFixture(root);
-      await checkCollections(page, origin, collection.materials);
+      const fixture = collectionFixture(root);
+      const connected = process.argv.includes("--connected");
+      collection = connected ? { ...fixture, reply: bridge(width) } : fixture;
+      await checkCollections(page, origin, collection.materials, connected);
       collection = undefined;
     }
     async function reviewQuestions() {
