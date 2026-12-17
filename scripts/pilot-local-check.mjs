@@ -3,6 +3,7 @@
 import console from "node:console";
 import process from "node:process";
 import { pathFixture, checkPaths } from "./pilot-paths.mjs";
+import { guestFallback } from "./pilot-guest.mjs";
 import { returns } from "./pilot-returns.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -109,6 +110,14 @@ async function onboarding(page, origin, mode) {
   console.log(mode, await page.evaluate(() => innerWidth), times);
 }
 
+const guest = process.argv.includes("--guest");
+if (guest) {
+  assert.equal(process.env.ENABLE_ACCOUNTS, "false");
+  assert.match(
+    process.env.GATEWAY_URL ?? "",
+    /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/,
+  );
+}
 const app = next({ dev: false, hostname: "127.0.0.1" });
 await app.prepare();
 const handler = app.getRequestHandler();
@@ -121,6 +130,7 @@ const origin = "http://127.0.0.1:" + String(server.address().port);
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const width of [390, 1440]) {
+    if (guest) await guestFallback(browser, origin, width);
     const context = await browser.newContext({
       viewport: { width, height: 884 },
     });
